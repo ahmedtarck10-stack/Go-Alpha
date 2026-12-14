@@ -20,12 +20,12 @@ class ExampleUnitTest {
 
     @Test
     fun testBilingualStrings() {
-        assertEquals("ألفا جو", AppStrings.appName(AppLanguage.ARABIC))
-        assertEquals("Alpha Go", AppStrings.appName(AppLanguage.ENGLISH))
-        assertEquals("ألفا جو، أهلاً بك", AppStrings.homeWelcome(AppLanguage.ARABIC))
-        assertEquals("Alpha Go, Welcome", AppStrings.homeWelcome(AppLanguage.ENGLISH))
-        assertEquals("...اسأل ألفا جو من محتوى الكتب", AppStrings.inputPlaceholder(AppLanguage.ARABIC))
-        assertEquals("Ask Alpha Go from the books...", AppStrings.inputPlaceholder(AppLanguage.ENGLISH))
+        assertEquals("جو ألفا", AppStrings.appName(AppLanguage.ARABIC))
+        assertEquals("Go Alpha", AppStrings.appName(AppLanguage.ENGLISH))
+        assertEquals("جو ألفا، أهلاً بك", AppStrings.homeWelcome(AppLanguage.ARABIC))
+        assertEquals("Go Alpha, Welcome", AppStrings.homeWelcome(AppLanguage.ENGLISH))
+        assertEquals("...اسأل جو ألفا من محتوى الكتب", AppStrings.inputPlaceholder(AppLanguage.ARABIC))
+        assertEquals("Ask Go Alpha from the books...", AppStrings.inputPlaceholder(AppLanguage.ENGLISH))
     }
 
     @Test

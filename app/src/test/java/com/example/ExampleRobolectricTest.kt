@@ -24,7 +24,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("Alpha Go", appName)
+    assertEquals("Go Alpha", appName)
     assertTrue(context.getString(R.string.scroll_to_bottom_desc).isNotBlank())
     assertTrue(context.getString(R.string.live_echo_guard_ar).isNotBlank())
     assertTrue(context.getString(R.string.live_echo_guard_en).isNotBlank())
@@ -62,7 +62,7 @@ class ExampleRobolectricTest {
       .getJSONObject(0)
       .getString("text")
     assertTrue(systemText.contains("توجيه أساسي وملزم للإجابات القصيرة"))
-    assertTrue(systemText.contains("ألفا جو"))
+    assertTrue(systemText.contains("جو ألفا"))
 
     val voiceBodyJson = JSONObject(
       client.buildRequestBody(
@@ -389,7 +389,7 @@ class ExampleRobolectricTest {
       .getJSONArray("parts")
       .getJSONObject(0)
       .getString("text")
-    assertTrue(systemText.contains("ألفا جو"))
+    assertTrue(systemText.contains("جو ألفا"))
     assertTrue(systemText.contains("مصدرك الوحيد للإجابة هو الكتب والمراجع المفهرسة في المكتبة"))
 
     // 2. Clean default Library starts with zero books and rejects legacy seed books
@@ -474,16 +474,17 @@ class ExampleRobolectricTest {
       isVoiceCall = false,
       prompt = "حدثني عن معركة قادش"
     )
-    assertTrue(instructionWithBooks.contains("ألفا جو"))
+    assertTrue(instructionWithBooks.contains("جو ألفا"))
 
+    assertTrue(EverydayKnowledgeHelper.isSelfIntroQuery("عرفني بنفسك يا جو ألفا"))
     assertTrue(EverydayKnowledgeHelper.isSelfIntroQuery("عرفني بنفسك يا ألفا جو"))
     val selfIntroReply = EverydayKnowledgeHelper.generateNaturalEverydayResponse(
-      prompt = "عرفني بنفسك يا ألفا جو",
+      prompt = "عرفني بنفسك يا جو ألفا",
       appLanguage = AppLanguage.ARABIC,
       isVoiceCall = false,
       gemPersona = "ALPHA_GO"
     )
-    assertTrue("Expected Alpha Go self-intro reply, got: $selfIntroReply", selfIntroReply.contains("ألفا جو") && selfIntroReply.contains("التاريخ"))
+    assertTrue("Expected Go Alpha self-intro reply, got: $selfIntroReply", selfIntroReply.contains("جو ألفا") && selfIntroReply.contains("التاريخ"))
 
     val greetingReply = EverydayKnowledgeHelper.generateNaturalEverydayResponse(
       prompt = "إزيك عامل إيه؟",
@@ -491,7 +492,7 @@ class ExampleRobolectricTest {
       isVoiceCall = false,
       gemPersona = "ALPHA_GO"
     )
-    assertTrue("Expected Alpha Go warm greeting reply, got: $greetingReply", greetingReply.contains("ألفا جو"))
+    assertTrue("Expected Go Alpha warm greeting reply, got: $greetingReply", greetingReply.contains("جو ألفا"))
 
     val outOfBookWeather = EverydayKnowledgeHelper.generateNaturalEverydayResponse(
       prompt = "الجو عامل إيه النهاردة؟",
