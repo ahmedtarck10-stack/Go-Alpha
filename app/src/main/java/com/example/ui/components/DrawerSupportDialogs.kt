@@ -126,7 +126,7 @@ fun ContactUsDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = if (isAr) "فريق دعم Alpha Go" else "Alpha Go Support Team",
+                            text = if (isAr) "فريق دعم Go Alpha" else "Go Alpha Support Team",
                             fontFamily = CairoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
@@ -158,7 +158,7 @@ fun ContactUsDialog(
                         runCatching {
                             val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
                                 data = Uri.parse("mailto:mugraduationproject2027@gmail.com")
-                                putExtra(Intent.EXTRA_SUBJECT, "Alpha Go Support")
+                                putExtra(Intent.EXTRA_SUBJECT, "Go Alpha Support")
                             }
                             context.startActivity(emailIntent)
                         }.onFailure {
@@ -312,7 +312,7 @@ fun AppSettingsDialog(
 
                 SettingsActionRow(
                     icon = Icons.Default.Phone,
-                    title = if (isAr) "مكالمة ألفا جو المباشرة" else "Alpha Go Live Call",
+                    title = if (isAr) "مكالمة جو ألفا المباشرة" else "Go Alpha Live Call",
                     subtitle = if (isAr) "بدء جلسة صوتية تفاعلية" else "Start interactive voice study",
                     onClick = {
                         onDismiss()

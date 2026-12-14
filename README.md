@@ -1,6 +1,8 @@
-# Alpha Go
+# Go Alpha
 
-Interactive AI Learning Android app built with Kotlin and Jetpack Compose, featuring:
+Live Web App: https://ahmedtarck10-stack.github.io/Go-Alpha/
+
+Interactive AI Learning Android & Web app built with Kotlin, Jetpack Compose, and Three.js, featuring:
 
 - **Gemini Live & Streaming Chat** via Firebase AI Logic and Gemini models
 - **Interactive 3D Character** powered by SceneView (`.glb` models with synchronized lip-sync and animations)

@@ -782,7 +782,7 @@ fun Pharaonic3DFallbackEmblem(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.alpha_go_logo),
-                    contentDescription = if (appLanguage == AppLanguage.ARABIC) "ألفا جو" else "Alpha Go",
+                    contentDescription = if (appLanguage == AppLanguage.ARABIC) "جو ألفا" else "Go Alpha",
                     modifier = Modifier
                         .size(104.dp)
                         .clip(CircleShape),
@@ -793,7 +793,7 @@ fun Pharaonic3DFallbackEmblem(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = titleOverride ?: if (appLanguage == AppLanguage.ARABIC) "ألفا جو" else "Alpha Go",
+                text = titleOverride ?: if (appLanguage == AppLanguage.ARABIC) "جو ألفا" else "Go Alpha",
                 fontFamily = AmiriFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,

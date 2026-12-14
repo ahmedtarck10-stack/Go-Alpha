@@ -970,7 +970,7 @@ fun QuizzesTabView(
             Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = if (isAr) "اطلب من ألفا جو شرح السؤال من الكتاب" else "Ask Alpha Go to explain from book",
+                text = if (isAr) "اطلب من جو ألفا شرح السؤال من الكتاب" else "Ask Go Alpha to explain from book",
                 fontFamily = CairoFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp
@@ -1762,7 +1762,7 @@ fun VideosTabView(
                         Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isAr) "ربط الدرس بكتب المكتبة مع ألفا جو" else "Connect to Library Books with Alpha Go",
+                            text = if (isAr) "ربط الدرس بكتب المكتبة مع جو ألفا" else "Connect to Library Books with Go Alpha",
                             fontFamily = CairoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -2041,11 +2041,11 @@ fun LibraryTabView(
                                     text = if (isAr) {
                                         "1. اضغط على «رفع PDF: تحويل لـ RAG + حفظ أونلاين».\n" +
                                             "2. اختر ملفات الـ PDF الخاصة بك لتحويلها تلقائياً إلى مجلدات RAG في Firebase وحفظ نسخة أونلاين قابلة للتحميل.\n" +
-                                            "3. بعد الرفع سيعتمد ألفا جو والاختبارات على كتبك الجديدة فقط."
+                                            "3. بعد الرفع سيعتمد جو ألفا والاختبارات على كتبك الجديدة فقط."
                                     } else {
                                         "1. Tap «Upload PDF: Convert to RAG & Save Online».\n" +
                                             "2. Pick your PDFs to index into Firestore RAG chunks and store online.\n" +
-                                            "3. Alpha Go and Quizzes will then answer strictly from your uploaded books."
+                                            "3. Go Alpha and Quizzes will then answer strictly from your uploaded books."
                                     },
                                     fontFamily = CairoFontFamily,
                                     fontSize = 12.sp,
@@ -2460,7 +2460,7 @@ fun LibraryTabView(
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isAr) "تلخيص من الكتاب مع ألفا جو" else "Summarize Book with Alpha Go",
+                            text = if (isAr) "تلخيص من الكتاب مع جو ألفا" else "Summarize Book with Go Alpha",
                             fontFamily = CairoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
@@ -2481,7 +2481,7 @@ private fun downloadOnlinePdf(
     val safeName = bookTitle
         .replace(Regex("[^a-zA-Z0-9\\u0600-\\u06FF_ -]+"), "_")
         .trim()
-        .ifBlank { "AlphaGo_Book" }
+        .ifBlank { "GoAlpha_Book" }
         .take(50) + ".pdf"
 
     val dmSuccess = runCatching {
@@ -2489,7 +2489,7 @@ private fun downloadOnlinePdf(
             ?: return@runCatching false
         val req = DownloadManager.Request(Uri.parse(pdfUrl))
             .setTitle(bookTitle)
-            .setDescription(if (isArabic) "جاري تحميل الكتاب من Alpha Go" else "Downloading PDF from Alpha Go")
+            .setDescription(if (isArabic) "جاري تحميل الكتاب من Go Alpha" else "Downloading PDF from Go Alpha")
             .setMimeType("application/pdf")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)

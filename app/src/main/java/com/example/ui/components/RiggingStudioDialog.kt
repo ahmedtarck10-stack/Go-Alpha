@@ -298,7 +298,7 @@ fun RiggingStudioDialog(
                                                 color = TextSecondary
                                             )
                                             Text(
-                                                text = customModelName ?: if (isArabic) "sample_boy_rigged.glb (شخصية ألفا جو المدمجة)" else "sample_boy_rigged.glb (Built-in Alpha Go Avatar)",
+                                                text = customModelName ?: if (isArabic) "sample_boy_rigged.glb (شخصية جو ألفا المدمجة)" else "sample_boy_rigged.glb (Built-in Go Alpha Avatar)",
                                                 fontFamily = CinzelFontFamily,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.sp,
@@ -319,7 +319,7 @@ fun RiggingStudioDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Restore,
-                                                contentDescription = if (isArabic) "استعادة مجسم ألفا جو" else "Restore default",
+                                                contentDescription = if (isArabic) "استعادة مجسم جو ألفا" else "Restore default",
                                                 tint = RoyalGold
                                             )
                                         }

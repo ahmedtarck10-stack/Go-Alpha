@@ -213,7 +213,7 @@ fun RamsesHeader(
                 // Center: App Icon ONLY (56dp rounded-2xl)
                 Image(
                     painter = painterResource(id = R.drawable.alpha_go_logo),
-                    contentDescription = "Alpha Go",
+                    contentDescription = "Go Alpha",
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(56.dp)

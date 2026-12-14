@@ -122,7 +122,7 @@ fun ProfileDossierDialog(
                 // Avatar and Persona title
                 Image(
                     painter = painterResource(id = R.drawable.alpha_go_logo),
-                    contentDescription = "ألفا جو",
+                    contentDescription = "جو ألفا",
                     modifier = Modifier
                         .size(80.dp)
                         .clip(RoundedCornerShape(20.dp))
@@ -133,7 +133,7 @@ fun ProfileDossierDialog(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "ألفا جو (Alpha Go)",
+                    text = "جو ألفا (Go Alpha)",
                     fontFamily = CinzelFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,

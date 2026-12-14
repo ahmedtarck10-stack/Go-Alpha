@@ -86,7 +86,7 @@ fun RoyalHeroSection(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.alpha_go_logo),
-                contentDescription = "أيقونة ألفا جو",
+                contentDescription = "أيقونة جو ألفا",
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape),
@@ -97,7 +97,7 @@ fun RoyalHeroSection(
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = "ألفا جو، أهلاً بك",
+            text = "جو ألفا، أهلاً بك",
             fontFamily = CinzelFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 24.sp,

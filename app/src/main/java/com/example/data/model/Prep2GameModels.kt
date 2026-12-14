@@ -303,7 +303,7 @@ data class Prep2LeaderboardEntry(
 ) {
     fun toCreateMap(authenticatedUid: String, safeDisplayName: String): Map<String, Any> = mapOf(
         "userId" to authenticatedUid,
-        "displayName" to safeDisplayName.ifBlank { "بطل Alpha Go" }.take(100),
+        "displayName" to safeDisplayName.ifBlank { "بطل Go Alpha" }.take(100),
         "totalScore" to totalScore.coerceIn(0, 1_000_000),
         "totalStars" to totalStars.coerceIn(0, 12),
         "bestStreak" to bestStreak.coerceIn(0, 500),
@@ -314,7 +314,7 @@ data class Prep2LeaderboardEntry(
     )
 
     fun toUpdateMap(safeDisplayName: String, includeCreatedAtIfMissing: Boolean): Map<String, Any> = buildMap {
-        put("displayName", safeDisplayName.ifBlank { "بطل Alpha Go" }.take(100))
+        put("displayName", safeDisplayName.ifBlank { "بطل Go Alpha" }.take(100))
         put("totalScore", totalScore.coerceIn(0, 1_000_000))
         put("totalStars", totalStars.coerceIn(0, 12))
         put("bestStreak", bestStreak.coerceIn(0, 500))
@@ -332,7 +332,7 @@ data class Prep2LeaderboardEntry(
             return Prep2LeaderboardEntry(
                 docId = doc.id,
                 userId = doc.getString("userId") ?: doc.id,
-                displayName = doc.getString("displayName") ?: "بطل Alpha Go",
+                displayName = doc.getString("displayName") ?: "بطل Go Alpha",
                 totalScore = (data["totalScore"] as? Number)?.toInt()?.coerceIn(0, 1_000_000) ?: 0,
                 totalStars = (data["totalStars"] as? Number)?.toInt()?.coerceIn(0, 12) ?: 0,
                 bestStreak = (data["bestStreak"] as? Number)?.toInt()?.coerceIn(0, 500) ?: 0,

@@ -196,7 +196,7 @@ object CharacterSpeechChoreographer {
                 listOf("Wave_Goodbye", "React_RespectfulBow") to "happy"
 
             // 4. Special energetic moves / self-intro / playful topics
-            hasTerm(activeWord, wordTokens, activeChunk, chunkTokens, "ألفا جو", "alpha go", "اسمي", "صاحبك") ->
+            hasTerm(activeWord, wordTokens, activeChunk, chunkTokens, "جو ألفا", "go alpha", "ألفا جو", "alpha go", "اسمي", "صاحبك") ->
                 listOf("Wave_Hello", "Hero_Confident", "Hand_To_Chest") to "happy"
             hasTerm(activeWord, wordTokens, activeChunk, chunkTokens, "رقص", "احتفال", "نحتفل", "dance", "party") ->
                 listOf("Dance_Victory", "Dance_Loop", "Happy_DanceSmall", "Spin_Happy") to "excited"

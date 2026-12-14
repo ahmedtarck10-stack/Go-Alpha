@@ -345,7 +345,7 @@ fun ChatMessageBubble(
                 }
             }
         } else {
-            // Assistant Message Card (Alpha Go / ألفا جو)
+            // Assistant Message Card (Go Alpha / جو ألفا)
             Card(
                 modifier = Modifier
                     .fillMaxWidth(0.95f)
@@ -368,7 +368,7 @@ fun ChatMessageBubble(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    // Header with Alpha Go Identity
+                    // Header with Go Alpha Identity
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -377,7 +377,7 @@ fun ChatMessageBubble(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(
                                 painter = painterResource(id = R.drawable.alpha_go_logo),
-                                contentDescription = if (appLanguage == com.example.data.model.AppLanguage.ARABIC) "ألفا جو" else "Alpha Go",
+                                contentDescription = if (appLanguage == com.example.data.model.AppLanguage.ARABIC) "جو ألفا" else "Go Alpha",
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(10.dp))
@@ -387,7 +387,7 @@ fun ChatMessageBubble(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = if (appLanguage == com.example.data.model.AppLanguage.ARABIC) "ألفا جو" else "Alpha Go",
+                                    text = if (appLanguage == com.example.data.model.AppLanguage.ARABIC) "جو ألفا" else "Go Alpha",
                                     fontFamily = com.example.ui.theme.CairoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
@@ -402,9 +402,9 @@ fun ChatMessageBubble(
                                         }
                                     } else {
                                         if (appLanguage == com.example.data.model.AppLanguage.ARABIC) {
-                                            "إجابة موثقة من كتب المكتبة • Alpha Go"
+                                            "إجابة موثقة من كتب المكتبة • Go Alpha"
                                         } else {
-                                            "Grounded in Library Books • Alpha Go"
+                                            "Grounded in Library Books • Go Alpha"
                                         }
                                     },
                                     fontFamily = com.example.ui.theme.CairoFontFamily,
@@ -432,7 +432,7 @@ fun ChatMessageBubble(
                                 onClick = {
                                     val copied = runCatching {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        val clip = ClipData.newPlainText("Alpha Go Response", message.text)
+                                        val clip = ClipData.newPlainText("Go Alpha Response", message.text)
                                         clipboard?.setPrimaryClip(clip) != null
                                     }.getOrDefault(false)
                                     if (copied) {

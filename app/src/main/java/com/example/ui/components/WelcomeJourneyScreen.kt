@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AppLanguage
 import com.example.ui.theme.CairoFontFamily
+import kotlin.math.abs
 
 @Composable
 fun WelcomeJourneyScreen(
@@ -54,7 +54,7 @@ fun WelcomeJourneyScreen(
     modifier: Modifier = Modifier
 ) {
     val isArabic = appLanguage == AppLanguage.ARABIC
-    val startLabel = if (isArabic) "ابدأ الآن" else "Start Now"
+    val startLabel = if (isArabic) "ابدأ الرحلة!" else "Start Journey!"
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(
@@ -62,100 +62,126 @@ fun WelcomeJourneyScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0.0f to Color(0xFF1F0A36),
-                    0.5f to Color(0xFF1A082E),
-                    1.0f to Color(0xFF110420)
+                    0.0f to Color(0xFF240D2A),
+                    0.5f to Color(0xFF260E2C),
+                    1.0f to Color(0xFF29102E)
                 )
             )
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .testTag("opening_logo_splash")
     ) {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            val posterAspect = 1408f / 3040f
+            val posterAspect = 1080f / 2340f
             val containerAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else posterAspect
-            val fittedWidth = if (containerAspect > posterAspect) {
+            // Fill edge-to-edge on standard portrait phones (18:9 .. 21.5:9) with zero gap;
+            // keep exact aspect ratio on tablets/landscape seamlessly blended into the matched backdrop.
+            val fillFullScreen = abs(containerAspect - posterAspect) <= 0.055f
+            val displayWidth = if (fillFullScreen) {
+                maxWidth
+            } else if (containerAspect > posterAspect) {
                 maxHeight * posterAspect
             } else {
                 maxWidth
             }
-            val fittedHeight = fittedWidth / posterAspect
+            val displayHeight = if (fillFullScreen) {
+                maxHeight
+            } else {
+                displayWidth / posterAspect
+            }
 
             Box(
-                modifier = Modifier
-                    .size(width = fittedWidth, height = fittedHeight)
+                modifier = Modifier.size(width = displayWidth, height = displayHeight)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_1049),
-                    contentDescription = if (isArabic) "شاشة ترحيب ألفا جو" else "Alpha Go Welcome Screen",
+                    contentDescription = if (isArabic) "شاشة ترحيب جو ألفا" else "Go Alpha Welcome Screen",
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("welcome_poster_image"),
-                    contentScale = ContentScale.Fit
+                    contentScale = ContentScale.FillBounds
                 )
 
-                // Interactive glossy gold pill aligned directly over the poster CTA zone
-                val pillTopOffset = fittedHeight * 0.758f
-                val pillHeight = (fittedHeight * 0.082f).coerceAtLeast(48.dp)
+                // Exact coordinates of the golden "ابدأ الرحلة!" button inside img_1049 (1080x2340)
+                val pillTopOffset = displayHeight * 0.802f
+                val pillHeight = (displayHeight * 0.062f).coerceAtLeast(48.dp)
 
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .offset(y = pillTopOffset)
-                        .fillMaxWidth(0.76f)
-                        .height(pillHeight)
-                        .heightIn(min = 48.dp)
-                        .shadow(
-                            elevation = 16.dp,
-                            shape = RoundedCornerShape(50),
-                            ambientColor = Color(0x99F6C453),
-                            spotColor = Color(0x99F6C453)
-                        )
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xFFFDE291),
-                                    Color(0xFFE7A92D),
-                                    Color(0xFFCA8718)
+                val buttonModifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = pillTopOffset)
+                    .fillMaxWidth(0.62f)
+                    .height(pillHeight)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(50))
+
+                if (isArabic) {
+                    // Use the artwork's native "ابدأ الرحلة!" gold pill directly with an aligned interactive ripple hitbox
+                    Box(
+                        modifier = buttonModifier
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(color = Color(0x77FFF8E1)),
+                                role = Role.Button,
+                                onClickLabel = startLabel,
+                                onClick = onStartJourney
+                            )
+                            .semantics {
+                                contentDescription = startLabel
+                            }
+                            .testTag("start_journey_button")
+                    )
+                } else {
+                    // English mode: seamlessly render matching gold pill with English CTA over the button region
+                    Box(
+                        modifier = buttonModifier
+                            .shadow(
+                                elevation = 12.dp,
+                                shape = RoundedCornerShape(50),
+                                ambientColor = Color(0x88F6C453),
+                                spotColor = Color(0x88F6C453)
+                            )
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color(0xFFFDE291),
+                                        Color(0xFFE7A92D),
+                                        Color(0xFFCA8718)
+                                    )
                                 )
                             )
+                            .border(1.5.dp, Color(0xFFFFF3C4), RoundedCornerShape(50))
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(color = Color(0xFFFFF8E1)),
+                                role = Role.Button,
+                                onClickLabel = startLabel,
+                                onClick = onStartJourney
+                            )
+                            .padding(horizontal = 16.dp)
+                            .semantics {
+                                contentDescription = startLabel
+                            }
+                            .testTag("start_journey_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = startLabel,
+                            fontFamily = CairoFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            color = Color(0xFF2B0C45)
                         )
-                        .border(1.5.dp, Color(0xFFFFF3C4), RoundedCornerShape(50))
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = ripple(color = Color(0xFFFFF8E1)),
-                            role = Role.Button,
-                            onClickLabel = startLabel,
-                            onClick = onStartJourney
-                        )
-                        .padding(horizontal = 20.dp)
-                        .semantics {
-                            contentDescription = startLabel
-                        }
-                        .testTag("start_journey_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = startLabel,
-                        fontFamily = CairoFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 20.sp,
-                        color = Color(0xFF2B0C45)
-                    )
+                    }
                 }
             }
         }
 
-        // Discreet language toggle at top corner
+        // Discreet language toggle at top corner respecting camera notch safe area
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(50))

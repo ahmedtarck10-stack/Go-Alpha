@@ -186,7 +186,7 @@ fun RagKnowledgeDialog(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "زوّد ألفا جو بمعلومات ووثائق مخصصة ليدمجها بدقة في إجاباته",
+                    text = "زوّد جو ألفا بمعلومات ووثائق مخصصة ليدمجها بدقة في إجاباته",
                     fontFamily = AmiriFontFamily,
                     fontSize = 13.sp,
                     color = TextSecondary,
@@ -343,7 +343,7 @@ fun RagKnowledgeDialog(
                             value = contentInput,
                             onValueChange = { contentInput = it },
                             label = { Text("محتوى الوثيقة أو النص", fontFamily = AmiriFontFamily) },
-                            placeholder = { Text("اكتب أو الصق المعلومات التي تريد إضافتها لمكتبة ألفا جو...", fontFamily = AmiriFontFamily, fontSize = 12.sp) },
+                            placeholder = { Text("اكتب أو الصق المعلومات التي تريد إضافتها لمكتبة جو ألفا...", fontFamily = AmiriFontFamily, fontSize = 12.sp) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(120.dp),
@@ -388,7 +388,7 @@ fun RagKnowledgeDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "لا توجد وثائق مضافة بعد.\nانقر على «إضافة نص» لإضافة مراجع مخصصة لألفا جو.",
+                            text = "لا توجد وثائق مضافة بعد.\nانقر على «إضافة نص» لإضافة مراجع مخصصة لجو ألفا.",
                             fontFamily = AmiriFontFamily,
                             fontSize = 13.sp,
                             color = TextSecondary,

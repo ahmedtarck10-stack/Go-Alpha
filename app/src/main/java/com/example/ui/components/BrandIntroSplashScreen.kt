@@ -8,9 +8,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -32,8 +34,8 @@ import com.example.data.model.AppLanguage
 import kotlinx.coroutines.delay
 
 /**
- * Branded opening splash screen displaying the Alpha Go brand intro image
- * immediately when the app opens, before transitioning to the IMG_1049 welcome screen.
+ * Full-bleed opening splash screen displaying the Go Alpha & Developed by Ahmed Tarck artwork
+ * seamlessly edge-to-edge across every phone and tablet aspect ratio with zero seam or letterbox gap.
  */
 @Composable
 fun BrandIntroSplashScreen(
@@ -56,22 +58,9 @@ fun BrandIntroSplashScreen(
         label = "brandSplashAlpha"
     )
 
-    val backgroundBrush = remember {
-        Brush.verticalGradient(
-            0.00f to Color(0xFF2D013C),
-            0.48f to Color(0xFF22012E),
-            0.66f to Color(0xFF0A000E),
-            0.80f to Color(0xFF000000),
-            1.00f to Color(0xFF000000)
-        )
-    }
-
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(backgroundBrush)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -79,26 +68,50 @@ fun BrandIntroSplashScreen(
             )
             .semantics {
                 contentDescription = if (isArabic) {
-                    "شاشة شعار ألفا جو - تطوير أحمد طارق"
+                    "شاشة شعار جو ألفا - تطوير أحمد طارق"
                 } else {
-                    "Alpha Go Splash Screen - Developed by Ahmed Tarck"
+                    "Go Alpha Splash Screen - Developed by Ahmed Tarck"
                 }
             }
             .testTag("brand_intro_splash"),
         contentAlignment = Alignment.Center
     ) {
+        // Exact source dimensions of splash_brand_intro.jpg (590x1280) with purple->black split at 48.5%
+        val splashAspect = 590f / 1280f
+        val containerAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else splashAspect
+        val fittedWidth = if (containerAspect > splashAspect) maxHeight * splashAspect else maxWidth
+        val fittedHeight = fittedWidth / splashAspect
+        val topInset = (maxHeight - fittedHeight) / 2f
+        val splitY = (topInset + fittedHeight * 0.485f).coerceIn(maxHeight * 0.1f, maxHeight * 0.9f)
+
+        // Seamless edge-to-edge two-tone backdrop mathematically locked to the image's exact split row
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(splitY)
+                    .background(Color(0xFF280140))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(Color(0xFF000000))
+            )
+        }
+
         Image(
             painter = painterResource(id = R.drawable.splash_brand_intro),
             contentDescription = if (isArabic) {
-                "شعار ألفا جو - تطوير أحمد طارق"
+                "شعار جو ألفا - تطوير أحمد طارق"
             } else {
-                "Alpha Go - Developed by Ahmed Tarck"
+                "Go Alpha - Developed by Ahmed Tarck"
             },
             modifier = Modifier
-                .fillMaxSize()
+                .size(width = fittedWidth, height = fittedHeight)
                 .alpha(contentAlpha)
                 .testTag("brand_intro_logo"),
-            contentScale = ContentScale.Fit
+            contentScale = ContentScale.FillBounds
         )
     }
 }

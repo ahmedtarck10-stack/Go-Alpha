@@ -7,13 +7,13 @@ enum class AppLanguage(val code: String, val displayName: String, val flag: Stri
 
 object AppStrings {
     fun appName(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ARABIC -> "ألفا جو"
-        AppLanguage.ENGLISH -> "Alpha Go"
+        AppLanguage.ARABIC -> "جو ألفا"
+        AppLanguage.ENGLISH -> "Go Alpha"
     }
 
     fun homeWelcome(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ARABIC -> "ألفا جو، أهلاً بك"
-        AppLanguage.ENGLISH -> "Alpha Go, Welcome"
+        AppLanguage.ARABIC -> "جو ألفا، أهلاً بك"
+        AppLanguage.ENGLISH -> "Go Alpha, Welcome"
     }
 
     fun appSubtitle(lang: AppLanguage): String = when (lang) {
@@ -22,8 +22,8 @@ object AppStrings {
     }
 
     fun inputPlaceholder(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ARABIC -> "...اسأل ألفا جو من محتوى الكتب"
-        AppLanguage.ENGLISH -> "Ask Alpha Go from the books..."
+        AppLanguage.ARABIC -> "...اسأل جو ألفا من محتوى الكتب"
+        AppLanguage.ENGLISH -> "Ask Go Alpha from the books..."
     }
 
     fun personalKeyActive(lang: AppLanguage): String = when (lang) {
@@ -37,8 +37,8 @@ object AppStrings {
     }
 
     fun liveCallTitle(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ARABIC -> "مكالمة ألفا جو المباشرة"
-        AppLanguage.ENGLISH -> "Alpha Go Live Call"
+        AppLanguage.ARABIC -> "مكالمة جو ألفا المباشرة"
+        AppLanguage.ENGLISH -> "Go Alpha Live Call"
     }
 
     fun liveStatusListening(lang: AppLanguage): String = when (lang) {
@@ -47,18 +47,18 @@ object AppStrings {
     }
 
     fun liveStatusThinking(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ARABIC -> "ألفا جو يبحث في الكتب..."
-        AppLanguage.ENGLISH -> "Alpha Go is searching the books..."
+        AppLanguage.ARABIC -> "جو ألفا يبحث في الكتب..."
+        AppLanguage.ENGLISH -> "Go Alpha is searching the books..."
     }
 
     fun liveStatusSpeaking(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ARABIC -> "ألفا جو يتحدث إليك مباشرة..."
-        AppLanguage.ENGLISH -> "Alpha Go is speaking to you..."
+        AppLanguage.ARABIC -> "جو ألفا يتحدث إليك مباشرة..."
+        AppLanguage.ENGLISH -> "Go Alpha is speaking to you..."
     }
 
     fun liveStatusIdle(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ARABIC -> "انقر على الميكروفون للتحدث مع ألفا جو"
-        AppLanguage.ENGLISH -> "Tap the microphone to speak with Alpha Go"
+        AppLanguage.ARABIC -> "انقر على الميكروفون للتحدث مع جو ألفا"
+        AppLanguage.ENGLISH -> "Tap the microphone to speak with Go Alpha"
     }
 
     fun liveCallHint(lang: AppLanguage): String = when (lang) {
@@ -77,8 +77,8 @@ object AppStrings {
     }
 
     fun thinkingMessage(lang: AppLanguage, withSearch: Boolean): String = when (lang) {
-        AppLanguage.ARABIC -> if (withSearch) "ألفا جو يراجع فصول الكتب..." else "ألفا جو يبحث في الكتب..."
-        AppLanguage.ENGLISH -> if (withSearch) "Alpha Go is reviewing book chapters..." else "Alpha Go is searching the books..."
+        AppLanguage.ARABIC -> if (withSearch) "جو ألفا يراجع فصول الكتب..." else "جو ألفا يبحث في الكتب..."
+        AppLanguage.ENGLISH -> if (withSearch) "Go Alpha is reviewing book chapters..." else "Go Alpha is searching the books..."
     }
 
     fun retryButton(lang: AppLanguage): String = when (lang) {
@@ -127,8 +127,8 @@ object AppStrings {
     }
 
     fun drawerVoiceCall(lang: AppLanguage): String = when (lang) {
-        AppLanguage.ARABIC -> "مكالمة ألفا جو الصوتية"
-        AppLanguage.ENGLISH -> "Interactive Voice Call (Alpha Go)"
+        AppLanguage.ARABIC -> "مكالمة جو ألفا الصوتية"
+        AppLanguage.ENGLISH -> "Interactive Voice Call (Go Alpha)"
     }
 
     fun clearAllChats(lang: AppLanguage): String = when (lang) {

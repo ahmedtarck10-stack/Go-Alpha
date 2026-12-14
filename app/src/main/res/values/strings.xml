@@ -1,9 +1,9 @@
 <resources>
-    <string name="app_name">Alpha Go</string>
-    <string name="app_subtitle">ألفا جو • مساعدك التعليمي من الكتب</string>
-    <string name="home_welcome_banner">ألفا جو، أهلاً بك</string>
-    <string name="ask_ramses_placeholder">اسأل ألفا جو من محتوى الكتب... | Ask Alpha Go from books...</string>
-    <string name="voice_call_title">ألفا جو • مكالمة مباشرة</string>
+    <string name="app_name">Go Alpha</string>
+    <string name="app_subtitle">جو ألفا • مساعدك التعليمي من الكتب</string>
+    <string name="home_welcome_banner">جو ألفا، أهلاً بك</string>
+    <string name="ask_ramses_placeholder">اسأل جو ألفا من محتوى الكتب... | Ask Go Alpha from books...</string>
+    <string name="voice_call_title">جو ألفا • مكالمة مباشرة</string>
     <string name="multimodal_prompt">حلل هذه الصورة المرتبطة بالمنهج أو الكتاب بالتفصيل</string>
     <string name="rag_file_search_section_title">كتب PDF السحابية • Vertex AI / Gemini File Search</string>
     <string name="rag_upload_five_pdfs_button">رفع وربط كتب PDF (حتى 5 كتب) بـ Cloud Storage و File Search</string>

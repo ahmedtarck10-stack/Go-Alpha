@@ -125,6 +125,7 @@ object EverydayKnowledgeHelper {
         val triggers = listOf(
             "عرفني بنفسك", "عرفنا بنفسك", "عرف نفسك", "كلمني عن نفسك", "احكيلي عن نفسك",
             "عرفني علي نفسك", "مين انت", "انت مين", "مين ده", "اسمك ايه", "اسمك كم",
+            "مين جو الفا", "انت جو الفا", "جوالفا", "جو الفا مين", "go alpha",
             "مين الفا جو", "انت الفا جو", "الفاجو", "الفا جو مين", "بتعمل ايه", "تقدر تعمل ايه",
             "هواياتك", "بتحب ايه", "وقت فراغك", "عندك كام سنه", "عمرك كام", "سنك كام",
             "نظارتك", "نضارتك", "شنطتك", "طاقيتك", "مغامراتك", "اله الزمن",
@@ -466,9 +467,9 @@ object EverydayKnowledgeHelper {
         val isArabic = appLanguage == AppLanguage.ARABIC
         return if (isArabic) {
             if (isVoiceCall) {
-                "أنا ألفا جو وبجاوب في منهج التاريخ اللي في المكتبة بس. السؤال ده مش موجود في الكتب الحالية، اسألني في أي درس تاريخ وأنا معاك!"
+                "أنا جو ألفا وبجاوب في منهج التاريخ اللي في المكتبة بس. السؤال ده مش موجود في الكتب الحالية، اسألني في أي درس تاريخ وأنا معاك!"
             } else {
-                """📚 **ألفا جو — منهج التاريخ في المكتبة فقط**
+                """📚 **جو ألفا — منهج التاريخ في المكتبة فقط**
 
 معلش يا بطل، السؤال **«$prompt»** مش موجود في كتب **التاريخ** المتاحة حالياً في **المكتبة**.
 
@@ -477,13 +478,13 @@ object EverydayKnowledgeHelper {
             }
         } else {
             if (isVoiceCall) {
-                "I'm Alpha Go and I answer strictly from your History Library books. That topic isn't in the current books—ask me any History lesson!"
+                "I'm Go Alpha and I answer strictly from your History Library books. That topic isn't in the current books—ask me any History lesson!"
             } else {
-                """📚 **Alpha Go — History Library Books Only**
+                """📚 **Go Alpha — History Library Books Only**
 
 Sorry, the question **"$prompt"** is not covered in the currently indexed **History** books in your **Library**.
 
-• All **Alpha Go** answers and quizzes come strictly from your **History** books (Prep 1, Prep 2, and Prep 3) or indexed **PDF** books in the **Library**."""
+• All **Go Alpha** answers and quizzes come strictly from your **History** books (Prep 1, Prep 2, and Prep 3) or indexed **PDF** books in the **Library**."""
             }
         }
     }
@@ -504,7 +505,7 @@ Sorry, the question **"$prompt"** is not covered in the currently indexed **Hist
                         if (isVoiceCall) {
                             "أكتر حاجة بحبها هي رسم الأهرامات والمعابد في كراستي وجمع الخرايط القديمة! وكمان بحب ألعب كورة مع صحابي وأحل ألغاز التاريخ. وإنت هوايتك إيه؟"
                         } else {
-                            """🎒 **هوايات ألفا جو ومغامراتي:**
+                            """🎒 **هوايات جو ألفا ومغامراتي:**
 
 • **رسم المعابد والأهرامات:** دايماً معايا كراستي برسم فيها الآثار اللي بزورها بآلة الزمن!
 • **الألغاز والخرايط:** بعشق حل الفوازير التاريخية وتجميع خرايط الكنوز القديمة.
@@ -514,7 +515,7 @@ Sorry, the question **"$prompt"** is not covered in the currently indexed **Hist
                         if (isVoiceCall) {
                             "I love sketching pyramids in my notebook, collecting ancient maps, solving history riddles, and playing football! What are your hobbies?"
                         } else {
-                            """🎒 **Alpha Go's Favorite Hobbies:**
+                            """🎒 **Go Alpha's Favorite Hobbies:**
 
 • **Sketching Temples & Pyramids** inside my explorer notebook!
 • **Treasure Maps & Riddles:** I love cracking historical mysteries.
@@ -527,7 +528,7 @@ Sorry, the question **"$prompt"** is not covered in the currently indexed **Hist
                         if (isVoiceCall) {
                             "عندي ١٣ سنة، وبسافر عبر الزمن بطاقيتي الدهبية وشنطتي البنفسجي اللي شايل فيها كراساتي وخرايط مصر القديمة! تحب نسافر لأي عصر؟"
                         } else {
-                            """🧭 **أسرار شخصية ألفا جو:**
+                            """🧭 **أسرار شخصية جو ألفا:**
 
 • **السن:** عندي **13 سنة**، وأنا رحّالة ومستكشف للزمن!
 • **الطاقية والنضارة:** طاقيتي الدهبية بتحميني في رحلات الصحرا، والنضارة عشان أقرأ الهيروغليفي بدقة.
@@ -537,7 +538,7 @@ Sorry, the question **"$prompt"** is not covered in the currently indexed **Hist
                         if (isVoiceCall) {
                             "I'm 13 years old! My golden hat protects me on desert adventures, my glasses help read ancient scrolls, and my purple backpack carries my time-travel maps!"
                         } else {
-                            """🧭 **About Alpha Go:**
+                            """🧭 **About Go Alpha:**
 
 • **Age:** I'm **13 years old** and an adventurer through time!
 • **My Gear:** Golden explorer hat for sunny temples, round glasses for decoding scrolls, and a purple backpack full of maps!"""
@@ -561,9 +562,9 @@ Sorry, the question **"$prompt"** is not covered in the currently indexed **Hist
                 else -> {
                     if (isArabic) {
                         if (isVoiceCall) {
-                            "أهلاً بيك يا بطل! أنا ألفا جو، مستكشف مصري عندي ١٣ سنة، معايا طاقيتي الدهبية وشنطتي البنفسجي، وهوايتي رسم الآثار والسفر في الزمن عشان أحكيلك منهج التاريخ ببساطة!"
+                            "أهلاً بيك يا بطل! أنا جو ألفا، مستكشف مصري عندي ١٣ سنة، معايا طاقيتي الدهبية وشنطتي البنفسجي، وهوايتي رسم الآثار والسفر في الزمن عشان أحكيلك منهج التاريخ ببساطة!"
                         } else {
-                            """👋 **أهلاً بيك يا بطل! أنا ألفا جو (Alpha Go)**
+                            """👋 **أهلاً بيك يا بطل! أنا جو ألفا (Go Alpha)**
 
 • أنا **مستكشف مصري عندي 13 سنة**! بطلع رحلات بآلة الزمن مع **طاقيتي الدهبية وشنطتي البنفسجي**.
 • **هواياتي:** رسم المعابد، حل ألغاز التاريخ، وجمع الخرايط القديمة!
@@ -571,9 +572,9 @@ Sorry, the question **"$prompt"** is not covered in the currently indexed **Hist
                         }
                     } else {
                         if (isVoiceCall) {
-                            "Hey hero! I'm Alpha Go, a 13-year-old Egyptian time-traveler with a golden hat and purple backpack! I love sketching temples, solving riddles, and making History super fun for you!"
+                            "Hey hero! I'm Go Alpha, a 13-year-old Egyptian time-traveler with a golden hat and purple backpack! I love sketching temples, solving riddles, and making History super fun for you!"
                         } else {
-                            """👋 **Hey hero! I'm Alpha Go**
+                            """👋 **Hey hero! I'm Go Alpha**
 
 • I'm a **13-year-old Egyptian time-traveler**, rocking my golden hat, round glasses, and purple backpack!
 • **Hobbies:** Sketching ancient temples, solving riddles, and treasure maps.
@@ -616,20 +617,20 @@ Sorry, the question **"$prompt"** is not covered in the currently indexed **Hist
 
             return if (isArabic) {
                 if (isVoiceCall) {
-                    "أهلاً بيك يا صديقي! أنا ألفا جو وكله تمام ومستعد لرحلة جديدة في التاريخ، إنت عامل إيه النهارده؟"
+                    "أهلاً بيك يا صديقي! أنا جو ألفا وكله تمام ومستعد لرحلة جديدة في التاريخ، إنت عامل إيه النهارده؟"
                 } else {
                     """👋 **أهلاً بيك يا بطل! منوّر الدنيا!**
 
-أنا ألفا جو، ومبسوط جداً إننا بنتكلم سوا! عامل إيه النهارده؟
+أنا جو ألفا، ومبسوط جداً إننا بنتكلم سوا! عامل إيه النهارده؟
 تقدر تسألني عن نفسي وهواياتي أو تسألني في أي درس **تاريخ** من **المكتبة** وهرد عليك بالعامية وبسرعة."""
                 }
             } else {
                 if (isVoiceCall) {
-                    "Hey friend! Alpha Go here and feeling awesome! How are you doing today?"
+                    "Hey friend! Go Alpha here and feeling awesome! How are you doing today?"
                 } else {
                     """👋 **Hey hero! Great to see you!**
 
-I'm Alpha Go, hyped for a new time-travel adventure! How's your day going?
+I'm Go Alpha, hyped for a new time-travel adventure! How's your day going?
 Ask me about my hobbies, or ask any **History** question from your **Library** books!"""
                 }
             }

@@ -339,12 +339,12 @@ fun Ramses3DArtifactDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = "Ask Alpha Go",
+                        contentDescription = "Ask Go Alpha",
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isArabic) "اسأل ألفا جو عن هذا الأثر" else "Ask Alpha Go About This Relic",
+                        text = if (isArabic) "اسأل جو ألفا عن هذا الأثر" else "Ask Go Alpha About This Relic",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )

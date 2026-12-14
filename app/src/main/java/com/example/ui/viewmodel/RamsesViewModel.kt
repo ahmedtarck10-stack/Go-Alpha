@@ -385,7 +385,7 @@ class RamsesViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             UserProfile(
                 email = null,
-                displayName = if (_appLanguage.value == AppLanguage.ARABIC) "مستخدم Alpha Go" else "Alpha Go Explorer",
+                displayName = if (_appLanguage.value == AppLanguage.ARABIC) "مستخدم Go Alpha" else "Go Alpha Explorer",
                 provider = AuthProvider.GUEST,
                 isSignedIn = false,
                 avatarUrl = null
@@ -397,7 +397,7 @@ class RamsesViewModel(application: Application) : AndroidViewModel(application) 
     private val _userProfile = MutableStateFlow(
         UserProfile(
             email = null,
-            displayName = if (prefs.getString("app_language", "AR") == "EN") "Alpha Go Explorer" else "مستخدم Alpha Go",
+            displayName = if (prefs.getString("app_language", "AR") == "EN") "Go Alpha Explorer" else "مستخدم Go Alpha",
             provider = AuthProvider.GUEST,
             isSignedIn = false
         )
@@ -638,7 +638,7 @@ class RamsesViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun ensureCurrentSessionExists(sessionId: String) {
         val existing = chatDao.getSessionById(sessionId)
         if (existing == null) {
-            val sessionTitle = if (_appLanguage.value == AppLanguage.ARABIC) "محادثة Alpha Go" else "Alpha Go Chat"
+            val sessionTitle = if (_appLanguage.value == AppLanguage.ARABIC) "محادثة Go Alpha" else "Go Alpha Chat"
             val session = ChatSession(
                 id = sessionId,
                 title = sessionTitle,
@@ -1573,9 +1573,9 @@ class RamsesViewModel(application: Application) : AndroidViewModel(application) 
         _voiceCallState.value = VoiceCallState.SPEAKING
         val isEnglish = _appLanguage.value == AppLanguage.ENGLISH
         val greeting = if (isEnglish) {
-            "Hey hero! I'm Alpha Go, I'm listening—ask me any History question or ask me to introduce myself!"
+            "Hey hero! I'm Go Alpha, I'm listening—ask me any History question or ask me to introduce myself!"
         } else {
-            "أهلاً بيك يا بطل! أنا ألفا جو، سامعك دلوقتي، اسألني في أي درس تاريخ أو قولّي أعرفك بنفسي."
+            "أهلاً بيك يا بطل! أنا جو ألفا، سامعك دلوقتي، اسألني في أي درس تاريخ أو قولّي أعرفك بنفسي."
         }
         val langTag = if (isEnglish) "en-US" else "ar-EG"
         _liveModelSpeechTranscript.value = greeting
@@ -1978,7 +1978,7 @@ class RamsesViewModel(application: Application) : AndroidViewModel(application) 
                             }
                         )
                         val prompt = """
-                            أنت منشئ اختبارات منهج التاريخ فقط لتطبيق Alpha Go.
+                            أنت منشئ اختبارات منهج التاريخ فقط لتطبيق Go Alpha.
                             أنشئ 4 أسئلة اختيار من متعدد (لكل سؤال 4 اختيارات) مستخرجة **حصرياً 100%** من مقتطفات كتب التاريخ التالية فقط، واجعل الشرح قصيراً ومبسطاً بالعامية أو العربية السهلة مع ذكر اسم الكتاب ورقم الصفحة الصحيحين.
                             يُمنع منعاً باتاً إدخال أي معلومة من خارج هذه المقتطفات.
 

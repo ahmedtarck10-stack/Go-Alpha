@@ -883,7 +883,7 @@ fun Prep2GameDialog(
                                                             .testTag("prep2_game_ask_alphago_button")
                                                     ) {
                                                         Text(
-                                                            text = if (isAr) "اسأل ألفا جو" else "Ask Alpha Go",
+                                                            text = if (isAr) "اسأل جو ألفا" else "Ask Go Alpha",
                                                             fontFamily = CairoFontFamily,
                                                             fontWeight = FontWeight.SemiBold,
                                                             fontSize = 12.sp

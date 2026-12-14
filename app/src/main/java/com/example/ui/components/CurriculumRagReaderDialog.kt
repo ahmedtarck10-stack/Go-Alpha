@@ -774,7 +774,7 @@ private fun CurriculumRagParagraphCard(
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isAr) "اشرح لي مع ألفا جو" else "Explain with Alpha Go",
+                        text = if (isAr) "اشرح لي مع جو ألفا" else "Explain with Go Alpha",
                         fontFamily = CairoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp

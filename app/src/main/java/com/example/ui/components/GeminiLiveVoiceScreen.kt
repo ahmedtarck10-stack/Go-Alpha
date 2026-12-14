@@ -364,7 +364,7 @@ fun GeminiLiveVoiceScreen(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = "ألفا جو لايف • Alpha Go Live",
+                        text = "جو ألفا لايف • Go Alpha Live",
                         fontFamily = com.example.ui.theme.CairoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
@@ -463,9 +463,9 @@ fun GeminiLiveVoiceScreen(
                                 voiceCallState == VoiceCallState.LISTENING -> {
                                     Text(
                                         text = if (isArabic) {
-                                            "أهلاً بيك يا بطل! أنا ألفا جو، اسألني أي سؤال في التاريخ أو قولّي أعرفك بنفسي."
+                                            "أهلاً بيك يا بطل! أنا جو ألفا، اسألني أي سؤال في التاريخ أو قولّي أعرفك بنفسي."
                                         } else {
-                                            "Welcome, hero! I'm Alpha Go—ask any History question or ask me to introduce myself."
+                                            "Welcome, hero! I'm Go Alpha—ask any History question or ask me to introduce myself."
                                         },
                                         fontFamily = if (isArabic) com.example.ui.theme.CairoFontFamily else com.example.ui.theme.InterFontFamily,
                                         fontSize = 14.sp,
@@ -510,7 +510,7 @@ fun GeminiLiveVoiceScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 if (inCallTextInput.isEmpty()) {
                                     Text(
-                                        text = if (isArabic) "اكتب سؤالك من كتب المكتبة لألفا جو..." else "Ask Alpha Go from Library books...",
+                                        text = if (isArabic) "اكتب سؤالك من كتب المكتبة لجو ألفا..." else "Ask Go Alpha from Library books...",
                                         fontFamily = com.example.ui.theme.CairoFontFamily,
                                         fontSize = 13.sp,
                                         color = Color.White.copy(alpha = 0.45f)
@@ -563,13 +563,13 @@ fun GeminiLiveVoiceScreen(
                     }
                 }
 
-                // 5. Quick voice prompt chips grounded strictly in History books + Alpha Go self-intro
+                // 5. Quick voice prompt chips grounded strictly in History books + Go Alpha self-intro
                 val quickPrompts = if (isArabic) listOf(
-                    "👋 عرفني بنفسك يا ألفا جو",
+                    "👋 عرفني بنفسك يا جو ألفا",
                     "🏺 احكيلي قصة تاريخية باختصار",
                     "❓ اسألني سؤال سريع في التاريخ"
                 ) else listOf(
-                    "👋 Introduce yourself Alpha Go",
+                    "👋 Introduce yourself Go Alpha",
                     "🏺 Tell me a short History story",
                     "❓ Quiz me quickly in History"
                 )
