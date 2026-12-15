@@ -5776,7 +5776,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     return '';
   }
 
-  function formatGeminiApiError(status, errBody, isAr) {
+  let discoveredModelsCache = { key: '', models: [], fetchedAt: 0 };
+  let lastWorkingGeminiModel = '';
+
+  function formatGeminiApiError(status, errBody, isAr, modelId = '') {
     const rawMsg = String(errBody?.error?.message || errBody?.message || '').trim();
     const rawStatus = String(errBody?.error?.status || '').toUpperCase();
     const lower = rawMsg.toLowerCase();
@@ -5788,18 +5791,18 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     }
     if (status === 401 || status === 403 || rawStatus === 'PERMISSION_DENIED') {
       return isAr
-        ? `مفتاح Gemini API مرفوض (${status}). تأكد من أن المفتاح صالح وغير مقيد بدومين مختلف أو مقيّد الصلاحيات.`
-        : `Gemini API key rejected (${status}). Ensure the key is active and has no incompatible HTTP referrer restrictions.`;
+        ? `مفتاح Gemini API مرفوض (${status}). تأكد من تفعيل Generative Language API وعدم تقييد المفتاح بدومين مختلف.${rawMsg ? ` (${rawMsg})` : ''}`
+        : `Gemini API key rejected (${status}). Ensure Generative Language API is enabled and key restrictions allow this site.${rawMsg ? ` (${rawMsg})` : ''}`;
     }
     if (status === 429 || rawStatus === 'RESOURCE_EXHAUSTED') {
       return isAr
-        ? 'تم تجاوز الحد المجاني المؤقت لمفتاح Gemini API (429). انتظر قليلاً ثم أعد المحاولة أو استخدم مفتاحاً آخر.'
-        : 'Gemini API free-tier quota exceeded (429). Wait a moment and retry, or try another key.';
+        ? 'تم تجاوز الحد المجاني المؤقت لمفتاح Gemini API (429). انتظر دقيقة ثم أعد المحاولة أو استخدم مفتاحاً من مشروع آخر.'
+        : 'Gemini API free-tier quota exceeded (429). Wait a minute and retry, or use another key.';
     }
     if (status === 404 || rawStatus === 'NOT_FOUND') {
       return isAr
-        ? 'النموذج المحدد غير متاح لهذا المفتاح حالياً.'
-        : 'The selected Gemini model is currently unavailable for this key.';
+        ? `لم يتم العثور على نموذج Gemini متاح لهذا المفتاح${modelId ? ` (${modelId})` : ''}.${rawMsg ? ` التفاصيل: ${rawMsg}` : ''}`
+        : `No compatible Gemini model found for this key${modelId ? ` (${modelId})` : ''}.${rawMsg ? ` Details: ${rawMsg}` : ''}`;
     }
     if (rawMsg) {
       return isAr ? `خطأ من Gemini API (${status || 'شبكة'}): ${rawMsg}` : `Gemini API error (${status || 'network'}): ${rawMsg}`;
@@ -5809,7 +5812,84 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
       : 'Could not reach Gemini API. Please check your internet connection and API key.';
   }
 
-  async function callGeminiWebApi(userText, ragContext, isAr) {
+  function rankDiscoveredGeminiModels(modelIds, preferredModel) {
+    const scoreOf = (id) => {
+      const m = id.toLowerCase();
+      if (lastWorkingGeminiModel && m === lastWorkingGeminiModel.toLowerCase()) return 1000;
+      if (preferredModel && m === preferredModel.toLowerCase()) return 900;
+      if (m === 'gemini-2.5-flash') return 850;
+      if (m === 'gemini-flash-latest') return 820;
+      if (m === 'gemini-2.5-flash-lite') return 800;
+      if (m.startsWith('gemini-2.5-flash')) return 780;
+      if (m.startsWith('gemini-3') && m.includes('flash')) return 760;
+      if (m === 'gemini-2.5-pro') return 720;
+      if (m.startsWith('gemini-3') && m.includes('pro')) return 700;
+      if (m.includes('flash-lite')) return 650;
+      if (m.includes('flash')) return 620;
+      if (m.includes('pro')) return 560;
+      if (m.startsWith('gemini-')) return 500;
+      return 100;
+    };
+    return [...new Set(modelIds)].sort((a, b) => scoreOf(b) - scoreOf(a));
+  }
+
+  async function discoverAvailableGeminiModels(cleanKey, forceRefresh = false) {
+    const now = Date.now();
+    if (
+      !forceRefresh &&
+      discoveredModelsCache.key === cleanKey &&
+      discoveredModelsCache.models.length > 0 &&
+      (now - discoveredModelsCache.fetchedAt) < 10 * 60 * 1000
+    ) {
+      return { ok: true, models: discoveredModelsCache.models };
+    }
+
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(cleanKey)}`,
+        { method: 'GET' }
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        return { ok: false, status: res.status, errBody: data };
+      }
+
+      const rawList = Array.isArray(data?.models) ? data.models : [];
+      const blockedTokens = [
+        'embedding', 'aqa', 'imagen', 'veo', 'lyria', 'tts', 'audio',
+        'robotics', 'computer-use', 'deep-research', 'live', 'bisheng', 'learnlm'
+      ];
+      const usable = rawList
+        .filter(m => {
+          const methods = Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+          if (!methods.includes('generateContent')) return false;
+          const id = String(m?.name || '').replace(/^models\//, '').toLowerCase();
+          if (!id.startsWith('gemini-')) return false;
+          if (blockedTokens.some(tok => id.includes(tok))) return false;
+          return true;
+        })
+        .map(m => String(m.name).replace(/^models\//, '').trim())
+        .filter(Boolean);
+
+      discoveredModelsCache = { key: cleanKey, models: usable, fetchedAt: now };
+      return { ok: true, models: usable };
+    } catch (err) {
+      return { ok: false, status: 0, errBody: { message: err?.message || '' } };
+    }
+  }
+
+  function errorSeverity(status, errBody) {
+    const msgLower = String(errBody?.error?.message || errBody?.message || '').toLowerCase();
+    if (status === 401 || status === 403) return 100;
+    if (status === 400 && (msgLower.includes('api key') || msgLower.includes('api_key_invalid'))) return 95;
+    if (status === 429) return 80;
+    if (status === 400) return 70;
+    if (status === 500 || status === 502 || status === 503) return 60;
+    if (status === 404) return 20;
+    return 10;
+  }
+
+  async function callGeminiWebApi(userText, ragContext, isAr, forceModelRefresh = false) {
     const cleanKey = sanitizeGeminiKey(state.geminiKey);
     if (cleanKey.length < 20) {
       return { ok: false, noKey: true, errorMessage: '' };
@@ -5833,21 +5913,51 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     ];
 
     const preferred = state.geminiModel || 'gemini-2.5-flash';
-    const candidateModels = [...new Set([
-      preferred,
-      'gemini-2.5-flash',
-      'gemini-2.0-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-1.5-flash'
-    ])];
+    let candidateModels = [];
 
-    let lastStatus = 0;
-    let lastErrBody = null;
+    // 1. Dynamically discover the exact generateContent models enabled for this API key
+    const discovery = await discoverAvailableGeminiModels(cleanKey, forceModelRefresh);
+    if (!discovery.ok) {
+      const sev = errorSeverity(discovery.status, discovery.errBody);
+      if (sev >= 90) {
+        return {
+          ok: false,
+          noKey: false,
+          status: discovery.status,
+          errorMessage: formatGeminiApiError(discovery.status, discovery.errBody, isAr)
+        };
+      }
+    } else if (discovery.models.length > 0) {
+      candidateModels = rankDiscoveredGeminiModels(discovery.models, preferred).slice(0, 6);
+    }
+
+    // Fallback list only if /v1beta/models returned empty or had a transient network error
+    if (candidateModels.length === 0) {
+      candidateModels = [...new Set([
+        lastWorkingGeminiModel,
+        preferred,
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-flash-latest',
+        'gemini-2.5-pro'
+      ].filter(Boolean))];
+    }
+
+    let bestErr = { severity: -1, status: 0, body: null, modelId: '' };
+    const recordErr = (status, body, modelId) => {
+      const sev = errorSeverity(status, body);
+      if (sev > bestErr.severity) {
+        bestErr = { severity: sev, status, body, modelId };
+      }
+    };
 
     for (const modelId of candidateModels) {
+      const normalizedId = String(modelId).replace(/^models\//, '').trim();
+      if (!normalizedId) continue;
+
       try {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(normalizedId)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -5866,35 +5976,33 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
         if (res.ok && data) {
           const out = extractGeminiResponseText(data);
           if (out) {
-            return { ok: true, text: out, modelId };
+            lastWorkingGeminiModel = normalizedId;
+            return { ok: true, text: out, modelId: normalizedId };
           }
           const blockReason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
           if (blockReason && blockReason !== 'STOP') {
-            lastStatus = 200;
-            lastErrBody = { message: isAr ? `تم إيقاف الرد (${blockReason}). جرّب صياغة السؤال بشكل آخر.` : `Response stopped (${blockReason}).` };
+            recordErr(200, { message: isAr ? `تم إيقاف الرد (${blockReason}). جرّب صياغة السؤال بشكل آخر.` : `Response stopped (${blockReason}).` }, normalizedId);
           }
           continue;
         }
 
-        lastStatus = res.status;
-        lastErrBody = data;
+        recordErr(res.status, data, normalizedId);
         const msgLower = String(data?.error?.message || '').toLowerCase();
         // Stop immediately on definitively invalid or forbidden API keys
         if (res.status === 401 || res.status === 403 || (res.status === 400 && (msgLower.includes('api key') || msgLower.includes('api_key_invalid')))) {
           break;
         }
-        // Otherwise (404 model unavailable, 429 quota on Pro, 500/503 transient), try next model in fallback chain
+        // Otherwise (404 model unavailable, 429 quota on one model, 500/503 transient), try next discovered model
       } catch (err) {
-        lastStatus = 0;
-        lastErrBody = { message: err?.message || '' };
+        recordErr(0, { message: err?.message || '' }, normalizedId);
       }
     }
 
     return {
       ok: false,
       noKey: false,
-      status: lastStatus,
-      errorMessage: formatGeminiApiError(lastStatus, lastErrBody, isAr)
+      status: bestErr.status,
+      errorMessage: formatGeminiApiError(bestErr.status, bestErr.body, isAr, bestErr.modelId)
     };
   }
 
@@ -5915,9 +6023,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     state.geminiKey = cleanKey;
     const prevHistory = state.chatHistory;
     state.chatHistory = [];
+    lastWorkingGeminiModel = '';
     try {
-      const check = await callGeminiWebApi(isAr ? 'قل مرحباً باختصار.' : 'Say hello briefly.', '', isAr);
+      const check = await callGeminiWebApi(isAr ? 'قل مرحباً باختصار.' : 'Say hello briefly.', '', isAr, true);
       if (check.ok) {
+        if (check.modelId) {
+          state.geminiModel = check.modelId;
+          localStorage.setItem('alpha_go_gemini_model', state.geminiModel);
+        }
         return { ok: true, modelId: check.modelId };
       }
       return { ok: false, message: check.errorMessage };
