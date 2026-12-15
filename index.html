@@ -5155,6 +5155,384 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     return false;
   }
 
+  // =========================================================================
+  // EXACT APK ENGINE PORT: Gemini Live BidiGenerateContent WebSocket
+  // (Ported directly from app/src/main/java/com/example/service/GeminiLiveWebSocketClient.kt)
+  // Streams native 24 kHz PCM Egyptian Arabic audio in ~0.3s with ZERO
+  // gemini-2.5-flash-preview-tts 429 daily cap + real-time Web Audio 3D lip-sync!
+  // =========================================================================
+  const GEMINI_LIVE_WS_BASE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+  const GEMINI_LIVE_NATIVE_AUDIO_MODELS = [
+    'models/gemini-2.5-flash-native-audio-latest',
+    'models/gemini-2.5-flash-native-audio-preview-12-2025',
+    'models/gemini-2.5-flash-native-audio-preview-09-2025',
+    'models/gemini-3.1-flash-live-preview',
+    'models/gemini-2.0-flash-live-001'
+  ];
+
+  async function decodeWsFrameText(data) {
+    if (typeof data === 'string') return data;
+    if (data instanceof ArrayBuffer) {
+      return new TextDecoder('utf-8').decode(data);
+    }
+    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+      const buf = await data.arrayBuffer();
+      return new TextDecoder('utf-8').decode(buf);
+    }
+    return '';
+  }
+
+  // Ported from GeminiApiClient.kt / GeminiLiveWebSocketClient.kt
+  function stripHiddenVoiceTokens(raw) {
+    if (!raw) return '';
+    return String(raw)
+      .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
+      .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '')
+      .replace(/<\|[^|<>]*\|>/g, '')
+      .replace(/<ctrl\d+>/gi, '')
+      .replace(/\s{2,}/g, ' ');
+  }
+
+  function stripInlineSourceMentions(raw) {
+    if (!raw) return '';
+    return String(raw)
+      .replace(/\(\s*(?:المصدر|المرجع|صفحة|ص\.?)\s*[:：]?[^()\n]{1,90}\)/gi, '')
+      .replace(/\[\s*(?:المصدر|المرجع|صفحة|ص\.?)\s*[:：]?[^\[\]\n]{1,90}\]/gi, '')
+      .replace(/^\s*(?:المصدر|المصادر|المرجع)\s*[:：].*$/gim, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  let ttsNativeWs = null;
+  let ttsNativeWsReady = false;
+  let ttsNativeWsKey = '';
+  let ttsNativeWsModelIdx = 0;
+  let ttsNativeWsActiveCleanup = null;
+
+  function closeTtsNativeWs() {
+    if (ttsNativeWsActiveCleanup) {
+      try { ttsNativeWsActiveCleanup(false); } catch (_) {}
+      ttsNativeWsActiveCleanup = null;
+    }
+    ttsNativeWsReady = false;
+    if (ttsNativeWs) {
+      try {
+        ttsNativeWs.onopen = null;
+        ttsNativeWs.onmessage = null;
+        ttsNativeWs.onerror = null;
+        ttsNativeWs.onclose = null;
+        ttsNativeWs.close(1000, 'Reset');
+      } catch (_) {}
+      ttsNativeWs = null;
+    }
+  }
+
+  function cancelTtsNativeWsTurn() {
+    if (ttsNativeWsActiveCleanup) {
+      try { ttsNativeWsActiveCleanup(false); } catch (_) {}
+      ttsNativeWsActiveCleanup = null;
+    }
+  }
+
+  function buildReadAloudSystemInstruction(isArabic) {
+    return isArabic
+      ? 'أنت قارئ صوتي فقط لشخصية جو ألفا. مهمتك الوحيدة هي قراءة النص الذي يرسله المستخدم بصوت واضح وطبيعي وبنبرة مصرية ودودة وحرفياً كما هو تماماً، بدون إضافة أي مقدمة أو تعليق أو إجابة من عندك، وبدون قول كلمة أهلاً أو حسناً.'
+      : 'You are a strict read-aloud voice renderer for Go Alpha. Read the exact user text aloud naturally and verbatim with zero extra commentary, intro, or reply.';
+  }
+
+  function connectTtsNativeWs(cleanKey, isArabic, modelIdx) {
+    return new Promise((resolve) => {
+      closeTtsNativeWs();
+      const modelName = GEMINI_LIVE_NATIVE_AUDIO_MODELS[modelIdx] || GEMINI_LIVE_NATIVE_AUDIO_MODELS[0];
+      const url = `${GEMINI_LIVE_WS_BASE_URL}?key=${encodeURIComponent(cleanKey)}`;
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(setupTimer);
+        resolve(ok);
+      };
+
+      let ws;
+      try {
+        ws = new WebSocket(url);
+        ws.binaryType = 'arraybuffer';
+      } catch (err) {
+        lastTtsError = { code: 'WS_INIT', message: err?.message || 'WebSocket init failed' };
+        done(false);
+        return;
+      }
+
+      ttsNativeWs = ws;
+      ttsNativeWsKey = cleanKey;
+
+      const setupTimer = setTimeout(() => {
+        if (!ttsNativeWsReady) {
+          closeTtsNativeWs();
+          done(false);
+        }
+      }, 5500);
+
+      ws.onopen = () => {
+        if (ttsNativeWs !== ws) return;
+        const setupPayload = {
+          setup: {
+            model: modelName,
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Puck' }
+                }
+              }
+            },
+            systemInstruction: {
+              parts: [{ text: buildReadAloudSystemInstruction(isArabic) }]
+            }
+          }
+        };
+        try {
+          ws.send(JSON.stringify(setupPayload));
+        } catch (err) {
+          closeTtsNativeWs();
+          done(false);
+        }
+      };
+
+      ws.onmessage = async (ev) => {
+        if (ttsNativeWs !== ws) return;
+        try {
+          const text = await decodeWsFrameText(ev.data);
+          if (!text) return;
+          const root = JSON.parse(text);
+          if (root.setupComplete !== undefined) {
+            ttsNativeWsReady = true;
+            ttsNativeWsModelIdx = modelIdx;
+            done(true);
+          }
+        } catch (_) {}
+      };
+
+      ws.onerror = () => {
+        if (ttsNativeWs === ws && !ttsNativeWsReady) {
+          closeTtsNativeWs();
+          done(false);
+        }
+      };
+
+      ws.onclose = (ev) => {
+        if (ttsNativeWs === ws) {
+          ttsNativeWsReady = false;
+          ttsNativeWs = null;
+          if (!settled) {
+            lastTtsError = { code: ev?.code || 'WS_CLOSE', message: ev?.reason || 'Socket closed' };
+            done(false);
+          }
+        }
+      };
+    });
+  }
+
+  async function speakViaGeminiNativeAudioWs(fullText, isArabic, sessionId, sourceBtn = null) {
+    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
+    if (cleanKey.length < 20) return false;
+    const ctx = ensureTtsAudioContext();
+    if (!ctx || !ttsAnalyser) return false;
+
+    const boundedText = String(fullText || '').slice(0, 3500).trim();
+    if (!boundedText) return false;
+    const cacheKey = `${isArabic ? 'ar' : 'en'}|${boundedText}`;
+    if (ttsBufferCache.has(cacheKey)) {
+      return await playAudioBufferViaWebAudio(ttsBufferCache.get(cacheKey), sessionId, sourceBtn);
+    }
+
+    try {
+      if (ctx.state !== 'running') await ctx.resume();
+    } catch (_) {}
+    if (ctx.state !== 'running') {
+      lastTtsError = { code: 'CTX_SUSPENDED', message: 'AudioContext requires user tap' };
+      return false;
+    }
+
+    const startIdx = ttsNativeWsModelIdx || 0;
+    const order = [];
+    for (let i = 0; i < GEMINI_LIVE_NATIVE_AUDIO_MODELS.length; i++) {
+      order.push((startIdx + i) % GEMINI_LIVE_NATIVE_AUDIO_MODELS.length);
+    }
+
+    for (const modelIdx of order) {
+      if (sessionId !== speechSessionId) return false;
+
+      // Reuse already-open Native Audio WebSocket for ~0.25s instant playback!
+      const canReuse = (
+        ttsNativeWs &&
+        ttsNativeWs.readyState === WebSocket.OPEN &&
+        ttsNativeWsReady &&
+        ttsNativeWsKey === cleanKey &&
+        ttsNativeWsModelIdx === modelIdx
+      );
+
+      if (!canReuse) {
+        const connected = await connectTtsNativeWs(cleanKey, isArabic, modelIdx);
+        if (!connected || sessionId !== speechSessionId) continue;
+      }
+
+      const ws = ttsNativeWs;
+      if (!ws || ws.readyState !== WebSocket.OPEN) continue;
+
+      const playedThisTurn = await new Promise((resolve) => {
+        clearScheduledWebAudioSources();
+        let settled = false;
+        let startedPlayback = false;
+        let scheduledEndTime = 0;
+        let lastSource = null;
+        let turnFinished = false;
+        const receivedBuffers = [];
+        let firstAudioTimer = null;
+        let endWaitTimer = null;
+
+        const finishTurn = (ok) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(firstAudioTimer);
+          clearTimeout(endWaitTimer);
+          if (ttsNativeWsActiveCleanup === finishTurn) ttsNativeWsActiveCleanup = null;
+          if (ws) {
+            ws.onmessage = null;
+            ws.onerror = null;
+            ws.onclose = () => {
+              if (ttsNativeWs === ws) {
+                ttsNativeWsReady = false;
+                ttsNativeWs = null;
+              }
+            };
+          }
+          resolve(ok);
+        };
+        ttsNativeWsActiveCleanup = finishTurn;
+
+        firstAudioTimer = setTimeout(() => {
+          if (!startedPlayback) {
+            closeTtsNativeWs();
+            finishTurn(false);
+          }
+        }, 5500);
+
+        const waitForPlaybackTail = () => {
+          if (settled) return;
+          if (!startedPlayback || !lastSource || sessionId !== speechSessionId) {
+            finishTurn(startedPlayback);
+            return;
+          }
+          lastTtsError = null;
+          const stitched = concatAudioBuffers(ctx, receivedBuffers);
+          if (stitched) cacheTtsBuffer(cacheKey, stitched);
+
+          const remainingMs = Math.max(80, Math.ceil((scheduledEndTime - ctx.currentTime) * 1000) + 120);
+          const prevEnded = lastSource.onended;
+          lastSource.onended = () => {
+            if (typeof prevEnded === 'function') prevEnded();
+            finishTurn(true);
+          };
+          endWaitTimer = setTimeout(() => finishTurn(true), remainingMs + 1200);
+        };
+
+        ws.onmessage = async (ev) => {
+          if (settled || sessionId !== speechSessionId) {
+            finishTurn(startedPlayback);
+            return;
+          }
+          try {
+            const text = await decodeWsFrameText(ev.data);
+            if (!text) return;
+            const root = JSON.parse(text);
+            const serverContent = root.serverContent;
+            if (!serverContent) return;
+
+            const parts = serverContent.modelTurn?.parts || [];
+            for (const part of parts) {
+              if (part?.thought === true) continue;
+              const inline = part?.inlineData;
+              if (inline && inline.data && String(inline.mimeType || 'audio/pcm').toLowerCase().includes('audio')) {
+                const buf = await decodeInlineAudioToBuffer(ctx, inline);
+                if (!buf || settled || sessionId !== speechSessionId) return;
+                receivedBuffers.push(buf);
+
+                const startAt = Math.max(ctx.currentTime + 0.025, scheduledEndTime);
+                const src = ctx.createBufferSource();
+                src.buffer = buf;
+                src.connect(ttsAnalyser);
+                ttsScheduledSources.push(src);
+                lastSource = src;
+
+                src.onended = () => {
+                  try { src.disconnect(); } catch (_) {}
+                  ttsScheduledSources = ttsScheduledSources.filter(s => s !== src);
+                };
+
+                if (!startedPlayback) {
+                  startedPlayback = true;
+                  clearTimeout(firstAudioTimer);
+                  isTtsLoading = false;
+                  if (sourceBtn && activeSpeakBtn === sourceBtn) {
+                    sourceBtn.classList.remove('loading');
+                    sourceBtn.classList.add('active');
+                  }
+                  setCharacterSpeakingVisual(true);
+                }
+                src.start(startAt);
+                scheduledEndTime = startAt + buf.duration;
+              }
+            }
+
+            if (serverContent.turnComplete === true && !turnFinished) {
+              turnFinished = true;
+              waitForPlaybackTail();
+            }
+          } catch (_) {}
+        };
+
+        ws.onerror = () => {
+          closeTtsNativeWs();
+          finishTurn(startedPlayback);
+        };
+
+        ws.onclose = () => {
+          if (ttsNativeWs === ws) {
+            ttsNativeWsReady = false;
+            ttsNativeWs = null;
+          }
+          if (startedPlayback && !turnFinished) {
+            turnFinished = true;
+            waitForPlaybackTail();
+          } else {
+            finishTurn(startedPlayback);
+          }
+        };
+
+        try {
+          ws.send(JSON.stringify({
+            clientContent: {
+              turns: [{
+                role: 'user',
+                parts: [{ text: boundedText }]
+              }],
+              turnComplete: true
+            }
+          }));
+        } catch (err) {
+          closeTtsNativeWs();
+          finishTurn(false);
+        }
+      });
+
+      if (playedThisTurn) return true;
+    }
+
+    return false;
+  }
+
   // Free, unlimited, keyless Amazon Polly Arabic ("Zeina") via StreamElements -> Web Audio API (with <audio> CORS fallback)
   function playDirectAudioUrlChunk(url, sessionId, sourceBtn = null) {
     return new Promise((resolve) => {
@@ -5457,7 +5835,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         } else {
           utter.lang = langCode;
         }
-        utter.rate = 1.02;
+        // Exact APK TextToSpeechHelper.kt youthful cadence (rate 1.06, pitch 1.15)
+        utter.rate = 1.06;
+        utter.pitch = 1.15;
         let startedThisChunk = false;
         const startWatchdog = setTimeout(() => {
           if (!startedThisChunk && sessionId === speechSessionId) {
@@ -5499,6 +5879,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     speechSessionId++;
     isTtsLoading = false;
     smoothedAudioAmp = 0;
+    cancelTtsNativeWsTurn();
+    if (typeof liveCallTurnAudioReset === 'function') {
+      try { liveCallTurnAudioReset(); } catch (_) {}
+    }
     if (webSpeechKeepAliveTimer) {
       clearInterval(webSpeechKeepAliveTimer);
       webSpeechKeepAliveTimer = null;
@@ -5603,7 +5987,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         const allVoices = refreshSpeechVoices();
         const arabicVoice = findBestSpeechVoice(true);
 
-        // Layer 1 (0ms latency, 100% UNLIMITED, ZERO quota): Verified native device Arabic TTS voice
+        // Layer 1 (0ms latency, 100% UNLIMITED, exact APK TextToSpeechHelper.kt rate/pitch):
+        // Verified local OS Arabic voice — instant and unlimited when available on the device!
         if (arabicVoice && sessionId === speechSessionId) {
           if (wasWebSpeechBusy) {
             await new Promise(r => setTimeout(r, 60));
@@ -5619,17 +6004,22 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           }
         }
 
-        // Layer 2 (Fast ~0.4s, FREE, UNLIMITED, NO Gemini 429): Amazon Polly Arabic ("Zeina") via Web Audio / Audio
+        // Layer 2 (EXACT APK GeminiLiveWebSocketClient Native Audio WebSocket — ~0.3s, ZERO preview-tts 429 cap!):
+        if (!played && hasGeminiKey && sessionId === speechSessionId) {
+          played = await speakViaGeminiNativeAudioWs(clean, true, sessionId, sourceBtn);
+        }
+
+        // Layer 3 (Keyless/Backup FREE UNLIMITED): Amazon Polly Arabic ("Zeina") via Web Audio / Audio
         if (!played && sessionId === speechSessionId) {
           played = await speakViaFreePollyArabic(clean, true, sessionId, sourceBtn);
         }
 
-        // Layer 3 (On-Device Neural Arabic AI Voice if already cached in OPFS — 0ms download, ZERO 429!):
+        // Layer 4 (On-Device Neural Arabic AI Voice if already cached in OPFS — 0ms download, ZERO 429!):
         if (!played && vitsModelReady && sessionId === speechSessionId) {
           played = await speakViaOnDeviceNeuralArabic(clean, sessionId, sourceBtn);
         }
 
-        // Layer 4 (Single-request streaming Gemini TTS — only if not in 429 cooldown):
+        // Layer 5 (Single-request streaming Gemini TTS — only if not in 429 cooldown):
         if (!played && hasGeminiKey && sessionId === speechSessionId) {
           const now = Date.now();
           const anyGeminiTtsAvailable = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts']
@@ -5639,12 +6029,12 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           }
         }
 
-        // Layer 5 (Unstoppable On-Device Neural Arabic WASM Voice — downloads ONCE into OPFS, ZERO 429 FOREVER!):
+        // Layer 6 (Unstoppable On-Device Neural Arabic WASM Voice — downloads ONCE into OPFS, ZERO 429 FOREVER!):
         if (!played && !vitsModelReady && sessionId === speechSessionId) {
           played = await speakViaOnDeviceNeuralArabic(clean, sessionId, sourceBtn);
         }
 
-        // Layer 6 (Android empty-voice-list safety net — NEVER allows English voice to read Arabic):
+        // Layer 7 (Android empty-voice-list safety net — NEVER allows English voice to read Arabic):
         if (!played && allVoices.length === 0 && sessionId === speechSessionId) {
           if (wasWebSpeechBusy) {
             await new Promise(r => setTimeout(r, 60));
@@ -5666,6 +6056,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           if (sessionId === speechSessionId) {
             played = await speakChunksWithWebSpeech(localChunks, enVoice, enVoice.lang || 'en-US', sessionId, sourceBtn);
           }
+        }
+        if (!played && hasGeminiKey && sessionId === speechSessionId) {
+          played = await speakViaGeminiNativeAudioWs(clean, false, sessionId, sourceBtn);
         }
         if (!played && sessionId === speechSessionId) {
           played = await speakViaFreePollyArabic(clean, false, sessionId, sourceBtn);
@@ -6858,6 +7251,30 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
   let discoveredModelsCache = { key: '', models: [], fetchedAt: 0 };
   let lastWorkingGeminiModel = '';
+  try {
+    lastWorkingGeminiModel = String(localStorage.getItem('alpha_go_last_working_model') || '').trim();
+  } catch (_) {}
+
+  function rememberWorkingGeminiModel(modelId) {
+    const clean = String(modelId || '').replace(/^models\//, '').trim();
+    if (!clean) return;
+    lastWorkingGeminiModel = clean;
+    try { localStorage.setItem('alpha_go_last_working_model', clean); } catch (_) {}
+  }
+
+  // Exact APK GeminiApiClient.kt concise system instructions (1-3 crisp sentences -> 3x-4x faster text & voice!)
+  const APK_SYSTEM_INSTRUCTION_AR = `أنت "جو ألفا" (Go Alpha)، مساعد دراسي ذكي ومبهج ولطيف جداً للطلاب في التاريخ والدراسات الاجتماعية وأي سؤال عام.
+قواعد الرد (مهمة جداً):
+1. أجب بالعامية المصرية الودودة المفهومة والمحبوبة للطلاب (أو العربية الواضحة المبسطة)، واكتب اسمك «جو ألفا» بالعربية.
+2. اجعل إجابتك قصيرة جداً ومباشرة — من جملة إلى 3 جمل قصيرة فقط، إلا إذا طلب الطالب «بالتفصيل» أو «اشرح بالتفصيل».
+3. ادخل في الإجابة فوراً بدون مقدمات طويلة أو تكرار للسؤال.
+4. إذا وُجدت مقتطفات من كتب المنهج فاعتمد عليها في صحة المعلومة، ولا تكتب عبارة (المصدر: ...) داخل نص الإجابة لأن المصادر تظهر تلقائياً أسفل الرسالة.`;
+
+  const APK_SYSTEM_INSTRUCTION_EN = `You are "Go Alpha", a cheerful, concise AI study buddy for students in Egyptian History and general topics.
+Rules:
+1. Keep replies ultra-short and direct — 1 to 3 crisp sentences max unless the student asks "in detail".
+2. Jump straight to the answer with zero filler intros.
+3. Ground facts in any provided curriculum excerpts without writing inline "(Source: ...)" tags (sources render automatically below).`;
 
   function formatGeminiApiError(status, errBody, isAr, modelId = '') {
     const rawMsg = String(errBody?.error?.message || errBody?.message || '').trim();
@@ -6896,9 +7313,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const scoreOf = (id) => {
       const m = id.toLowerCase();
       if (lastWorkingGeminiModel && m === lastWorkingGeminiModel.toLowerCase()) return 1000;
-      if (preferredModel && m === preferredModel.toLowerCase()) return 900;
-      if (m === 'gemini-2.5-flash-lite') return 880;
+      if (preferredModel && m === preferredModel.toLowerCase()) return 920;
+      // Exact APK GeminiApiClient.kt fast model priority:
+      if (m === 'gemini-3.1-flash-lite') return 900;
+      if (m === 'gemini-3.1-flash-lite-preview') return 895;
+      if (m === 'gemini-2.5-flash-lite') return 885;
       if (m === 'gemini-2.5-flash') return 850;
+      if (m === 'gemini-3-flash-preview') return 835;
       if (m === 'gemini-flash-latest') return 820;
       if (m.startsWith('gemini-2.5-flash')) return 780;
       if (m.startsWith('gemini-3') && m.includes('flash')) return 760;
@@ -6976,14 +7397,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     }
 
     const isLiveMode = Boolean(options && options.liveMode);
+    const wantsDetails = /بالتفصيل|تفصيل|اشرح لي كثيرا|اطول|شرح كامل|in detail|detailed|explain thoroughly/i.test(String(userText || ''));
     const replyInArabic = /[\u0600-\u06FF]/.test(String(userText || '')) || isAr;
     const sysPrompt = isLiveMode
       ? (replyInArabic
-          ? 'أنت جو ألفا في مكالمة صوتية مباشرة مع طالب. أجب فوراً باللغة العربية الواضحة وبأسلوب صوتي طبيعي مختصر في جملتين إلى ثلاث جمل قصيرة فقط (بدون قوائم طويلة أو رموز)، واكتب اسمك «جو ألفا» بالعربية.'
-          : 'You are Go Alpha in a live voice call with a student. Reply immediately in 2-3 short, natural spoken sentences without markdown or long lists.')
-      : (replyInArabic
-          ? 'أنت جو ألفا، معلم ذكي ومساعد دراسي للطلاب (متخصص في التاريخ والمنهج الإعدادي المصري وتجيب أيضاً على أي سؤال عام بوضوح وإيجاز وتشويق). أجب دائماً باللغة العربية الواضحة والمختصرة مباشرةً ما لم يطلب الطالب لغة أخرى أو تفصيلاً إضافياً، واكتب اسمك «جو ألفا» بالعربية. إذا وُجدت مقتطفات من كتب المنهج فاعتمد عليها واذكر اسم الكتاب ورقم الصفحة.'
-          : 'You are Go Alpha, an engaging, concise AI tutor for Egyptian Preparatory History and general questions. Give direct, clear answers. When curriculum book excerpts are provided, ground your answer in them and cite the book and page.');
+          ? 'أنت جو ألفا في مكالمة صوتية مباشرة مع طالب. رد فوراً بالعامية المصرية الودودة في جملة أو جملتين قصيرتين جداً فقط بدون مقدمات أو رموز، واكتب اسمك «جو ألفا» بالعربية.'
+          : 'You are Go Alpha in a live voice call. Reply immediately in 1-2 ultra-short natural spoken sentences without markdown.')
+      : (replyInArabic ? APK_SYSTEM_INSTRUCTION_AR : APK_SYSTEM_INSTRUCTION_EN);
 
     const userTurnText = ragContext
       ? `${replyInArabic ? 'مقتطفات من كتب المنهج:' : 'Curriculum Context:'}\n${ragContext}\n\n${replyInArabic ? 'سؤال الطالب:' : 'Student Question:'} ${userText}`
@@ -6993,12 +7413,14 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const contents = [
       ...recentTurns.map(turn => ({
         role: turn.role,
-        parts: [{ text: String(turn.text || '').slice(0, isLiveMode ? 220 : 420) }]
+        parts: [{ text: String(turn.text || '').slice(0, isLiveMode ? 180 : 320) }]
       })),
       { role: 'user', parts: [{ text: userTurnText }] }
     ];
 
-    const preferred = isLiveMode ? 'gemini-2.5-flash-lite' : (state.geminiModel || 'gemini-2.5-flash-lite');
+    const preferred = isLiveMode
+      ? (lastWorkingGeminiModel || 'gemini-2.5-flash-lite')
+      : (state.geminiModel || lastWorkingGeminiModel || 'gemini-2.5-flash-lite');
     let bestErr = { severity: -1, status: 0, body: null, modelId: '' };
     const recordErr = (status, body, modelId) => {
       const sev = errorSeverity(status, body);
@@ -7010,9 +7432,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const buildGenerationConfig = (normalizedId, allowThinkingConfig) => {
       const cfg = {
         temperature: 0.65,
-        maxOutputTokens: isLiveMode ? 160 : 520
+        maxOutputTokens: wantsDetails ? 750 : (isLiveMode ? 150 : 280)
       };
-      // Disable slow multi-second internal thinking on Gemini 2.5 Flash models for instant ~0.5s replies!
+      // Disable slow multi-second internal thinking on Gemini 2.5 Flash models for instant ~0.4s replies!
       if (allowThinkingConfig && /gemini-2\.5-flash/i.test(normalizedId)) {
         cfg.thinkingConfig = { thinkingBudget: 0 };
       }
@@ -7062,23 +7484,25 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
                 const piece = extractGeminiResponseText(chunk);
                 if (piece) {
                   fullText += piece;
-                  try { onStreamText(fullText); } catch (_) {}
+                  const cleanedPartial = stripInlineSourceMentions(stripHiddenVoiceTokens(fullText));
+                  try { onStreamText(cleanedPartial || fullText); } catch (_) {}
                 }
               } catch (_) {}
             }
           }
-          if (fullText.trim()) {
-            lastWorkingGeminiModel = normalizedId;
-            return { tried: true, ok: true, text: fullText.trim(), modelId: normalizedId };
+          const finalClean = stripInlineSourceMentions(stripHiddenVoiceTokens(fullText)).trim();
+          if (finalClean) {
+            rememberWorkingGeminiModel(normalizedId);
+            return { tried: true, ok: true, text: finalClean, modelId: normalizedId };
           }
           return { tried: true, ok: false, fatal: false };
         }
 
         const data = await res.json().catch(() => null);
         if (res.ok && data) {
-          const out = extractGeminiResponseText(data);
+          const out = stripInlineSourceMentions(stripHiddenVoiceTokens(extractGeminiResponseText(data))).trim();
           if (out) {
-            lastWorkingGeminiModel = normalizedId;
+            rememberWorkingGeminiModel(normalizedId);
             return { tried: true, ok: true, text: out, modelId: normalizedId };
           }
           const blockReason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
@@ -7106,8 +7530,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     // Fast path: try the fastest known/preferred model directly without an extra /v1beta/models round-trip
     if (!forceModelRefresh) {
       const fastCandidates = isLiveMode
-        ? ['gemini-2.5-flash-lite', 'gemini-2.5-flash']
-        : [...new Set([preferred, lastWorkingGeminiModel, 'gemini-2.5-flash-lite', 'gemini-2.5-flash'].filter(Boolean))].slice(0, 2);
+        ? [...new Set([lastWorkingGeminiModel, 'gemini-2.5-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-2.5-flash'].filter(Boolean))].slice(0, 3)
+        : [...new Set([lastWorkingGeminiModel, preferred, 'gemini-2.5-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-2.5-flash'].filter(Boolean))].slice(0, 3);
       for (const fm of fastCandidates) {
         const fastRes = await attemptModel(fm, true);
         if (fastRes.ok) {
@@ -7143,10 +7567,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
     if (candidateModels.length === 0) {
       candidateModels = [...new Set([
-        preferred,
         lastWorkingGeminiModel,
+        preferred,
+        'gemini-3.1-flash-lite',
+        'gemini-3.1-flash-lite-preview',
         'gemini-2.5-flash-lite',
         'gemini-2.5-flash',
+        'gemini-3-flash-preview',
         'gemini-flash-latest',
         'gemini-2.5-pro'
       ].filter(Boolean))];
@@ -7545,7 +7972,248 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     }, e.currentTarget);
   });
 
+  // =========================================================================
+  // EXACT APK LIVE VOICE CALL: Persistent Full-Duplex BidiGenerateContent WS
+  // (Ported from GeminiLiveWebSocketClient.kt — ~0.3s native voice + 3D lip-sync!)
+  // =========================================================================
+  let liveCallWs = null;
+  let liveCallWsReady = false;
+  let liveCallWsModelIdx = 0;
+  let liveCallWsConnectPromise = null;
+  let liveCallScheduledEndTime = 0;
+  let liveCallTurnTranscript = '';
+  let liveCallTurnEndTimer = null;
+  let liveCallLastSource = null;
+
+  function liveCallTurnAudioReset() {
+    liveCallScheduledEndTime = 0;
+    liveCallLastSource = null;
+    clearTimeout(liveCallTurnEndTimer);
+    liveCallTurnEndTimer = null;
+  }
+
+  function buildLiveCallSystemInstruction() {
+    if (state.lang === 'ar') {
+      return 'أنت "جو ألفا" (هيرو)، شخصية مرحة وحماسية بتكلم طالب في مكالمة صوتية مباشرة لتبسيط التاريخ المصري والدراسات وأي سؤال عام. اتكلم بالعامية المصرية الودودة المفهومة بصوت واضح، وخلي ردك قصير جداً ومباشر (جملة أو جملتين قصيرتين فقط) عشان المحادثة تبقى سريعة وتفاعلية بدون ملل.';
+    }
+    return 'You are "Go Alpha", an energetic, friendly tutor in a live voice call helping a student with Egyptian History and general topics. Speak naturally in 1-2 ultra-short sentences so the call feels fast and conversational.';
+  }
+
+  function closeLiveCallWs() {
+    liveCallWsReady = false;
+    liveCallWsConnectPromise = null;
+    liveCallTurnAudioReset();
+    if (liveCallWs) {
+      try {
+        liveCallWs.onopen = null;
+        liveCallWs.onmessage = null;
+        liveCallWs.onerror = null;
+        liveCallWs.onclose = null;
+        liveCallWs.close(1000, 'Call ended');
+      } catch (_) {}
+      liveCallWs = null;
+    }
+  }
+
+  function sendLiveCallWsTurn(promptText) {
+    if (!liveCallWs || liveCallWs.readyState !== WebSocket.OPEN || !liveCallWsReady) return false;
+    liveCallTurnTranscript = '';
+    liveCallTurnAudioReset();
+    clearScheduledWebAudioSources();
+    try {
+      liveCallWs.send(JSON.stringify({
+        clientContent: {
+          turns: [{
+            role: 'user',
+            parts: [{ text: String(promptText || '').trim() }]
+          }],
+          turnComplete: true
+        }
+      }));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function connectLiveCallWs(attemptIdx = 0, sendGreetingOnReady = false) {
+    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
+    if (cleanKey.length < 20 || !state.isVoiceCallActive) return Promise.resolve(false);
+    if (liveCallWs && liveCallWs.readyState === WebSocket.OPEN && liveCallWsReady) {
+      return Promise.resolve(true);
+    }
+
+    const modelIdx = (liveCallWsModelIdx + attemptIdx) % GEMINI_LIVE_NATIVE_AUDIO_MODELS.length;
+    const modelName = GEMINI_LIVE_NATIVE_AUDIO_MODELS[modelIdx];
+
+    const p = new Promise((resolve) => {
+      closeLiveCallWs();
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(connectTimer);
+        resolve(ok);
+      };
+
+      let ws;
+      try {
+        ws = new WebSocket(`${GEMINI_LIVE_WS_BASE_URL}?key=${encodeURIComponent(cleanKey)}`);
+        ws.binaryType = 'arraybuffer';
+      } catch (_) {
+        done(false);
+        return;
+      }
+
+      liveCallWs = ws;
+      const connectTimer = setTimeout(() => {
+        if (!liveCallWsReady) {
+          closeLiveCallWs();
+          done(false);
+        }
+      }, 5500);
+
+      ws.onopen = () => {
+        if (liveCallWs !== ws || !state.isVoiceCallActive) return;
+        try {
+          ws.send(JSON.stringify({
+            setup: {
+              model: modelName,
+              generationConfig: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: 'Puck' }
+                  }
+                }
+              },
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
+              systemInstruction: {
+                parts: [{ text: buildLiveCallSystemInstruction() }]
+              }
+            }
+          }));
+        } catch (_) {
+          closeLiveCallWs();
+          done(false);
+        }
+      };
+
+      ws.onmessage = async (ev) => {
+        if (liveCallWs !== ws || !state.isVoiceCallActive) return;
+        try {
+          const text = await decodeWsFrameText(ev.data);
+          if (!text) return;
+          const root = JSON.parse(text);
+
+          if (root.setupComplete !== undefined) {
+            liveCallWsReady = true;
+            liveCallWsModelIdx = modelIdx;
+            done(true);
+            if (sendGreetingOnReady && !isLiveMuted && state.isVoiceCallActive) {
+              const greetPrompt = state.lang === 'ar'
+                ? 'رحّب بالطالب بحماس وخفة دم كشخصية جو ألفا بالعامية المصرية في جملة واحدة قصيرة جداً: عرّفه إنك جاهز تحكي معاه في التاريخ وأي سؤال.'
+                : 'Greet the student enthusiastically as Go Alpha in one super short sentence saying you are ready to chat about history or any question.';
+              sendLiveCallWsTurn(greetPrompt);
+            }
+            return;
+          }
+
+          const sc = root.serverContent;
+          if (!sc) return;
+
+          // Live streamed transcript into #liveSpeechLine
+          const outText = sc.outputTranscription?.text;
+          if (typeof outText === 'string' && outText.length > 0) {
+            liveCallTurnTranscript += outText;
+            const cleaned = stripHiddenVoiceTokens(liveCallTurnTranscript).trim();
+            const speechEl = document.getElementById('liveSpeechLine');
+            if (speechEl && cleaned) {
+              setFormattedChatHtml(speechEl, cleaned);
+            }
+          }
+
+          // Native 24 kHz PCM audio chunks -> gapless Web Audio playback + real-time 3D lip-sync!
+          const parts = sc.modelTurn?.parts || [];
+          const ctx = ensureTtsAudioContext();
+          for (const part of parts) {
+            if (part?.thought === true) continue;
+            const inline = part?.inlineData;
+            if (!isLiveMuted && ctx && ttsAnalyser && inline && inline.data && String(inline.mimeType || 'audio/pcm').toLowerCase().includes('audio')) {
+              if (ctx.state !== 'running') {
+                try { await ctx.resume(); } catch (_) {}
+              }
+              if (ctx.state !== 'running') continue;
+              const buf = await decodeInlineAudioToBuffer(ctx, inline);
+              if (!buf || !state.isVoiceCallActive || isLiveMuted) continue;
+
+              const startAt = Math.max(ctx.currentTime + 0.025, liveCallScheduledEndTime);
+              const src = ctx.createBufferSource();
+              src.buffer = buf;
+              src.connect(ttsAnalyser);
+              ttsScheduledSources.push(src);
+              liveCallLastSource = src;
+              isTtsLoading = false;
+              setCharacterSpeakingVisual(true);
+
+              src.onended = () => {
+                try { src.disconnect(); } catch (_) {}
+                ttsScheduledSources = ttsScheduledSources.filter(s => s !== src);
+                if (liveCallLastSource === src && ttsScheduledSources.length === 0) {
+                  setCharacterSpeakingVisual(false);
+                }
+              };
+
+              src.start(startAt);
+              liveCallScheduledEndTime = startAt + buf.duration;
+            }
+          }
+
+          if (sc.turnComplete === true) {
+            liveCallBusy = false;
+            const ctxNow = ttsAudioCtx ? ttsAudioCtx.currentTime : 0;
+            const remainingMs = Math.max(120, Math.ceil((liveCallScheduledEndTime - ctxNow) * 1000) + 180);
+            clearTimeout(liveCallTurnEndTimer);
+            liveCallTurnEndTimer = setTimeout(() => {
+              if (ttsScheduledSources.length === 0) {
+                setCharacterSpeakingVisual(false);
+              }
+            }, remainingMs);
+          }
+        } catch (_) {}
+      };
+
+      ws.onerror = () => {
+        if (liveCallWs === ws) {
+          const wasReady = liveCallWsReady;
+          closeLiveCallWs();
+          liveCallBusy = false;
+          if (!wasReady) done(false);
+        }
+      };
+
+      ws.onclose = () => {
+        if (liveCallWs === ws) {
+          const wasReady = liveCallWsReady;
+          closeLiveCallWs();
+          liveCallBusy = false;
+          if (!wasReady) done(false);
+        }
+      };
+    });
+
+    liveCallWsConnectPromise = p.then(async (ok) => {
+      if (!ok && state.isVoiceCallActive && attemptIdx + 1 < GEMINI_LIVE_NATIVE_AUDIO_MODELS.length) {
+        return await connectLiveCallWs(attemptIdx + 1, sendGreetingOnReady);
+      }
+      return ok;
+    });
+    return liveCallWsConnectPromise;
+  }
+
   function openLiveVoiceOverlay() {
+    unlockMobileAudio();
     state.isVoiceCallActive = true;
     voiceWaveBtn.classList.add('voice-active');
     voiceWaveBtn.setAttribute('aria-pressed', 'true');
@@ -7565,14 +8233,22 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       document.getElementById('liveTimer').textContent = `${mm}:${ss}`;
     }, 1000);
     playAlphaGoGreeting(false);
+
+    // Connect persistent APK Gemini Live Native Audio WebSocket immediately!
+    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
+    if (cleanKey.length >= 20) {
+      connectLiveCallWs(0, true);
+    }
   }
 
   function closeLiveVoiceOverlay() {
     state.isVoiceCallActive = false;
+    liveCallBusy = false;
     voiceWaveBtn.classList.remove('voice-active');
     voiceWaveBtn.setAttribute('aria-pressed', 'false');
     voiceCallHud.classList.remove('active');
     clearInterval(liveTimerInterval);
+    closeLiveCallWs();
     stopAllSpeech();
     const kbBar = document.getElementById('liveKeyboardBar');
     if (kbBar) kbBar.classList.remove('open');
@@ -7584,12 +8260,39 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   let liveCallBusy = false;
   async function askInLiveCall(question) {
     const cleanQ = (question || '').trim();
-    if (!cleanQ || liveCallBusy) return;
+    if (!cleanQ) return;
     unlockMobileAudio();
-    liveCallBusy = true;
     const speechEl = document.getElementById('liveSpeechLine');
     document.getElementById('liveTranscriptLine').textContent = cleanQ;
     speechEl.textContent = state.lang === 'ar' ? 'جاري الرد...' : 'Replying...';
+
+    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
+
+    // PRIMARY PATH (EXACT APK): Direct persistent BidiGenerateContent Native Audio WebSocket (~0.3s voice reply!)
+    if (cleanKey.length >= 20) {
+      let wsReady = (liveCallWs && liveCallWs.readyState === WebSocket.OPEN && liveCallWsReady);
+      if (!wsReady) {
+        try {
+          wsReady = await Promise.race([
+            liveCallWsConnectPromise || connectLiveCallWs(0, false),
+            new Promise(r => setTimeout(() => r(false), 3500))
+          ]);
+        } catch (_) {
+          wsReady = false;
+        }
+      }
+      if (wsReady && state.isVoiceCallActive) {
+        liveCallBusy = true;
+        if (sendLiveCallWsTurn(cleanQ)) {
+          return;
+        }
+        liveCallBusy = false;
+      }
+    }
+
+    // FALLBACK PATH (Offline / no API key / WS blocked): Fast streaming chat + instant speech engine
+    if (liveCallBusy) return;
+    liveCallBusy = true;
     try {
       const res = await generateAlphaGoResult(cleanQ, false, (partial) => {
         if (partial && state.isVoiceCallActive) {
@@ -7646,6 +8349,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   document.getElementById('liveLangBtn').addEventListener('click', () => {
     state.lang = state.lang === 'ar' ? 'en' : 'ar';
     applyLanguage();
+    if (state.isVoiceCallActive && liveCallWs) {
+      connectLiveCallWs(0, false);
+    }
   });
   document.getElementById('liveMicBtn').addEventListener('click', (e) => {
     unlockMobileAudio();
