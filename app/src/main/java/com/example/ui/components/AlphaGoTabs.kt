@@ -1441,8 +1441,18 @@ fun VideosTabView(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isNationalStruggle) {
+                                    val thumbCtx = LocalContext.current
+                                    val thumbResId = remember(thumbCtx) {
+                                        thumbCtx.resources
+                                            .getIdentifier(
+                                                "thumb_prep3_u4_l3_national_struggle",
+                                                "drawable",
+                                                thumbCtx.packageName
+                                            )
+                                            .takeIf { it != 0 } ?: R.drawable.alpha_go_logo
+                                    }
                                     Image(
-                                        painter = painterResource(id = R.drawable.thumb_prep3_u4_l3_national_struggle),
+                                        painter = painterResource(id = thumbResId),
                                         contentDescription = displayTitle,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()

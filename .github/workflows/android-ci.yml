@@ -102,7 +102,20 @@ jobs:
             printf 'GEMINI_API_KEY=%s\n' "$CI_GEMINI_API_KEY" > .env
           fi
 
+      - name: Sync large bundled assets from web-assets if needed
+        run: |
+          if [ ! -f app/src/main/res/raw/prep3_u4_l3_national_struggle.mp4 ] && [ -f web-assets/videos/prep3_u4_l3_national_struggle.mp4 ]; then
+            mkdir -p app/src/main/res/raw
+            cp web-assets/videos/prep3_u4_l3_national_struggle.mp4 app/src/main/res/raw/prep3_u4_l3_national_struggle.mp4
+          fi
+          if [ ! -f app/src/main/assets/models/sample_boy_rigged.glb ] && [ -f web-assets/models/sample_boy_rigged.glb ]; then
+            mkdir -p app/src/main/assets/models
+            cp web-assets/models/sample_boy_rigged.glb app/src/main/assets/models/sample_boy_rigged.glb
+          fi
+
       - name: Run Android unit & Robolectric tests
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
         run: |
           if [ -f app/src/main/assets/models/sample_boy_rigged.glb ]; then
             gradle testDebugUnitTest --no-daemon --max-workers=2 --stacktrace

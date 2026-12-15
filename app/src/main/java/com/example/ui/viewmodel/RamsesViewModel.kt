@@ -195,23 +195,41 @@ class RamsesViewModel(application: Application) : AndroidViewModel(application) 
     )
     val curriculumRagFolders: StateFlow<List<CloudRagFolder>> = _curriculumRagFolders.asStateFlow()
 
-    // Built-in offline educational videos bundled inside APK res/raw
-    private val bundledVideos: List<CloudVideoItem> = listOf(
-        CloudVideoItem(
-            docId = "bundled_prep3_t1_u4_l3_national_struggle",
-            videoId = "bundled_prep3_t1_u4_l3_national_struggle",
-            ownerId = "bundled",
-            isShared = true,
-            title = "الدرس الثالث: الكفاح الوطني ضد الاحتلال البريطاني",
-            description = "الصف الثالث الإعدادي — الفصل الدراسي الأول • الوحدة الرابعة (مصر والزحف الاستعماري ومحاولات التحرر الوطني — الوحدة الثانية في قسم التاريخ): كفاح مصطفى كامل ومحمد فريد ضد الاحتلال البريطاني.",
-            videoDownloadUrl = "android.resource://${application.packageName}/${com.example.R.raw.prep3_u4_l3_national_struggle}",
-            storagePath = "bundled://res/raw/prep3_u4_l3_national_struggle.mp4",
-            durationLabel = "04:19",
-            fileSizeBytes = 39_983_351L,
-            grade = "prep3",
-            unit = "الوحدة الرابعة"
+    // Built-in educational video (uses bundled res/raw offline when present, falls back to online stream)
+    private val bundledVideos: List<CloudVideoItem> = run {
+        val rawResId = application.resources.getIdentifier(
+            "prep3_u4_l3_national_struggle",
+            "raw",
+            application.packageName
         )
-    )
+        val hasLocalRaw = rawResId != 0
+        val onlineFallbackUrl =
+            "https://ahmedtarck10-stack.github.io/Go-Alpha/web-assets/videos/prep3_u4_l3_national_struggle.mp4"
+        listOf(
+            CloudVideoItem(
+                docId = "bundled_prep3_t1_u4_l3_national_struggle",
+                videoId = "bundled_prep3_t1_u4_l3_national_struggle",
+                ownerId = if (hasLocalRaw) "bundled" else "bundled_online",
+                isShared = true,
+                title = "الدرس الثالث: الكفاح الوطني ضد الاحتلال البريطاني",
+                description = "الصف الثالث الإعدادي — الفصل الدراسي الأول • الوحدة الرابعة (مصر والزحف الاستعماري ومحاولات التحرر الوطني — الوحدة الثانية في قسم التاريخ): كفاح مصطفى كامل ومحمد فريد ضد الاحتلال البريطاني.",
+                videoDownloadUrl = if (hasLocalRaw) {
+                    "android.resource://${application.packageName}/$rawResId"
+                } else {
+                    onlineFallbackUrl
+                },
+                storagePath = if (hasLocalRaw) {
+                    "bundled://res/raw/prep3_u4_l3_national_struggle.mp4"
+                } else {
+                    onlineFallbackUrl
+                },
+                durationLabel = "04:19",
+                fileSizeBytes = 39_983_351L,
+                grade = "prep3",
+                unit = "الوحدة الرابعة"
+            )
+        )
+    }
 
     // Cloud + Bundled Video Lessons State (res/raw offline videos + Firebase Storage / Firestore /videos)
     val videos: StateFlow<List<CloudVideoItem>> = cloudVideoRepo
