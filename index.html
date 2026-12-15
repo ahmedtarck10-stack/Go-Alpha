@@ -847,13 +847,15 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
 
 .live-glb-stage {
   position: relative;
+  flex: 0 0 auto;
   width: min(320px, 86vw);
-  height: min(38dvh, 300px);
+  height: clamp(190px, 34svh, 290px);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: grab;
   touch-action: none;
+  contain: layout size style;
 }
 
 .live-glb-stage:active {
@@ -869,9 +871,8 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
 }
 
 .live-glb-stage.glb-loaded #liveExplorerFallbackHolo {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
+  display: none;
+  animation: none;
 }
 
 .glb-holo-loader {
@@ -4715,29 +4716,101 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
   }
 
+  // Single reusable Audio element unlocked synchronously on user gesture (prevents mobile NotAllowedError silence!)
+  const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+  const sharedTtsAudio = new Audio();
+  sharedTtsAudio.preload = 'auto';
+  try {
+    sharedTtsAudio.playsInline = true;
+    sharedTtsAudio.setAttribute('playsinline', '');
+  } catch (_) {}
+  let mobileAudioUnlocked = false;
+
+  function unlockMobileAudio() {
+    if (mobileAudioUnlocked) return;
+    try {
+      sharedTtsAudio.muted = true;
+      sharedTtsAudio.src = SILENT_WAV_DATA_URI;
+      const p = sharedTtsAudio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          sharedTtsAudio.pause();
+          sharedTtsAudio.muted = false;
+          mobileAudioUnlocked = true;
+        }).catch(() => {
+          sharedTtsAudio.muted = false;
+        });
+      } else {
+        sharedTtsAudio.muted = false;
+        mobileAudioUnlocked = true;
+      }
+    } catch (_) {
+      sharedTtsAudio.muted = false;
+    }
+  }
+  window.addEventListener('pointerdown', unlockMobileAudio, { once: true, passive: true });
+  window.addEventListener('touchstart', unlockMobileAudio, { once: true, passive: true });
+
+  function setCharacterSpeakingVisual(active) {
+    explorerAura.classList.toggle('speaking', !!active);
+    const liveEq = document.getElementById('liveEq7');
+    if (liveEq) {
+      liveEq.classList.toggle('animating', !!active && state.isVoiceCallActive);
+    }
+  }
+
   function playAudioUrlSequential(url, sessionId) {
     return new Promise((resolve) => {
       if (sessionId !== speechSessionId) {
         resolve(false);
         return;
       }
-      const audio = new Audio();
-      audio.preload = 'auto';
+      const audio = sharedTtsAudio;
+      try { audio.pause(); } catch (_) {}
+      audio.muted = false;
+      audio.volume = 1.0;
       try { audio.referrerPolicy = 'no-referrer'; } catch (_) {}
-      audio.src = url;
       activeTtsAudio = audio;
+
       let settled = false;
+      let startedPlaying = false;
+      const watchdog = setTimeout(() => {
+        if (!startedPlaying) done(false);
+      }, 6500);
+
       const done = (ok) => {
         if (settled) return;
         settled = true;
+        clearTimeout(watchdog);
+        audio.onplaying = null;
+        audio.onended = null;
+        audio.onerror = null;
         if (activeTtsAudio === audio) activeTtsAudio = null;
         resolve(ok);
       };
+
+      audio.onplaying = () => {
+        if (sessionId !== speechSessionId) {
+          try { audio.pause(); } catch (_) {}
+          done(false);
+          return;
+        }
+        startedPlaying = true;
+        clearTimeout(watchdog);
+        // Only animate the 3D character mouth when real sound is actually playing!
+        setCharacterSpeakingVisual(true);
+      };
       audio.onended = () => done(true);
       audio.onerror = () => done(false);
+
+      audio.src = url;
+      try { audio.load(); } catch (_) {}
       const p = audio.play();
       if (p && typeof p.catch === 'function') {
-        p.catch(() => done(false));
+        p.catch((err) => {
+          console.warn('Audio play blocked or failed:', err?.name || err);
+          done(false);
+        });
       }
     });
   }
@@ -4746,13 +4819,16 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
     if (cleanKey.length < 20) return false;
     try {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller ? setTimeout(() => controller.abort(), 9000) : null;
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(cleanKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller ? controller.signal : undefined,
           body: JSON.stringify({
-            contents: [{ parts: [{ text: cleanText.slice(0, 750) }] }],
+            contents: [{ parts: [{ text: cleanText.slice(0, 320) }] }],
             generationConfig: {
               responseModalities: ['AUDIO'],
               speechConfig: {
@@ -4764,6 +4840,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           })
         }
       );
+      if (timeoutId) clearTimeout(timeoutId);
       if (!res.ok || sessionId !== speechSessionId) return false;
       const data = await res.json().catch(() => null);
       const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -4811,13 +4888,14 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         return;
       }
       let idx = 0;
+      let anyStarted = false;
       const speakNext = () => {
         if (sessionId !== speechSessionId) {
-          resolve(true);
+          resolve(anyStarted);
           return;
         }
         if (idx >= chunks.length) {
-          resolve(true);
+          resolve(anyStarted);
           return;
         }
         const utter = new SpeechSynthesisUtterance(chunks[idx++]);
@@ -4827,9 +4905,31 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         } else {
           utter.lang = langCode;
         }
-        utter.rate = 0.98;
-        utter.onend = speakNext;
-        utter.onerror = () => resolve(idx > 1);
+        utter.rate = 1.02;
+        let startedThisChunk = false;
+        const startWatchdog = setTimeout(() => {
+          if (!startedThisChunk && sessionId === speechSessionId) {
+            try { window.speechSynthesis.cancel(); } catch (_) {}
+            resolve(anyStarted);
+          }
+        }, 2200);
+        utter.onstart = () => {
+          startedThisChunk = true;
+          anyStarted = true;
+          clearTimeout(startWatchdog);
+          if (sessionId === speechSessionId) setCharacterSpeakingVisual(true);
+        };
+        utter.onend = () => {
+          clearTimeout(startWatchdog);
+          speakNext();
+        };
+        utter.onerror = () => {
+          clearTimeout(startWatchdog);
+          resolve(anyStarted);
+        };
+        try {
+          window.speechSynthesis.resume();
+        } catch (_) {}
         window.speechSynthesis.speak(utter);
       };
       speakNext();
@@ -4843,8 +4943,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     }
     if (activeTtsAudio) {
       try {
+        activeTtsAudio.onplaying = null;
+        activeTtsAudio.onended = null;
+        activeTtsAudio.onerror = null;
         activeTtsAudio.pause();
-        activeTtsAudio.src = '';
       } catch (_) {}
       activeTtsAudio = null;
     }
@@ -4852,9 +4954,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       try { URL.revokeObjectURL(activeTtsBlobUrl); } catch (_) {}
       activeTtsBlobUrl = null;
     }
-    explorerAura.classList.remove('speaking');
-    const liveEq = document.getElementById('liveEq7');
-    if (liveEq) liveEq.classList.remove('animating');
+    setCharacterSpeakingVisual(false);
     if (activeSpeakBtn) {
       activeSpeakBtn.classList.remove('active');
       activeSpeakBtn = null;
@@ -4863,6 +4963,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
   async function speakText(text, sourceBtn = null) {
     if (!text) return;
+    unlockMobileAudio();
     if (sourceBtn && activeSpeakBtn === sourceBtn && explorerAura.classList.contains('speaking')) {
       stopAllSpeech();
       return;
@@ -4874,19 +4975,16 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const clean = cleanTextForSpeech(text, hasArabic);
     if (!clean) return;
 
-    const chunks = splitSpeechChunks(clean, 155);
+    // Short chunks (<= 115 chars) make the very first spoken sentence start in ~0.35s!
+    const chunks = splitSpeechChunks(clean, 115);
     if (!chunks.length) return;
 
     activeSpeakBtn = sourceBtn;
     if (activeSpeakBtn) activeSpeakBtn.classList.add('active');
-    explorerAura.classList.add('speaking');
-    const liveEq = document.getElementById('liveEq7');
-    if (liveEq && state.isVoiceCallActive) liveEq.classList.add('animating');
 
     const finish = () => {
       if (sessionId !== speechSessionId) return;
-      explorerAura.classList.remove('speaking');
-      if (liveEq) liveEq.classList.remove('animating');
+      setCharacterSpeakingVisual(false);
       if (activeSpeakBtn === sourceBtn) {
         if (activeSpeakBtn) activeSpeakBtn.classList.remove('active');
         activeSpeakBtn = null;
@@ -4894,22 +4992,26 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     };
 
     try {
-      await waitForSpeechVoices(120);
+      await waitForSpeechVoices(90);
       if (sessionId !== speechSessionId) return;
 
       if (hasArabic) {
+        let played = false;
         const arabicVoice = findBestSpeechVoice(true);
+        // 1. Instant local/system Arabic voice (0ms latency!)
         if (arabicVoice) {
-          await speakChunksWithWebSpeech(chunks, arabicVoice, arabicVoice.lang || 'ar-EG', sessionId);
-        } else {
-          // Never fall back to an English voice for Arabic text (which skips Arabic & reads only "Go Alpha 1 2 3 4 5")
-          let played = await speakViaGeminiTts(clean, sessionId);
-          if (!played && sessionId === speechSessionId) {
-            played = await speakViaOnlineArabicAudio(chunks, sessionId);
-          }
-          if (!played && sessionId === speechSessionId) {
-            showToast('لتشغيل الصوت العربي بدون إنترنت، ثبّت صوت اللغة العربية في إعدادات تحويل النص إلى كلام بجهازك');
-          }
+          played = await speakChunksWithWebSpeech(chunks, arabicVoice, arabicVoice.lang || 'ar-EG', sessionId);
+        }
+        // 2. Fast online Arabic audio (~0.35s first-chunk latency — avoids 5-10s Gemini TTS delay!)
+        if (!played && sessionId === speechSessionId) {
+          played = await speakViaOnlineArabicAudio(chunks, sessionId);
+        }
+        // 3. Fallback to Gemini TTS only if both local & online Arabic voices failed
+        if (!played && sessionId === speechSessionId) {
+          played = await speakViaGeminiTts(clean, sessionId);
+        }
+        if (!played && sessionId === speechSessionId) {
+          showToast('تعذر تشغيل الصوت تلقائياً — اضغط زر السماعة مجدداً أو تأكد من رفع الصوت');
         }
       } else {
         const enVoice = findBestSpeechVoice(false);
@@ -6207,22 +6309,27 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     return 10;
   }
 
-  async function callGeminiWebApi(userText, ragContext, isAr, forceModelRefresh = false, onStreamText = null) {
+  async function callGeminiWebApi(userText, ragContext, isAr, forceModelRefresh = false, onStreamText = null, options = {}) {
     const cleanKey = sanitizeGeminiKey(state.geminiKey);
     if (cleanKey.length < 20) {
       return { ok: false, noKey: true, errorMessage: '' };
     }
 
+    const isLiveMode = Boolean(options && options.liveMode);
     const replyInArabic = /[\u0600-\u06FF]/.test(String(userText || '')) || isAr;
-    const sysPrompt = replyInArabic
-      ? 'أنت جو ألفا، معلم ذكي ومساعد دراسي للطلاب (متخصص في التاريخ والمنهج الإعدادي المصري وتجيب أيضاً على أي سؤال عام بوضوح وإيجاز وتشويق). أجب دائماً باللغة العربية الواضحة والمختصرة مباشرةً ما لم يطلب الطالب لغة أخرى أو تفصيلاً إضافياً، واكتب اسمك «جو ألفا» بالعربية. إذا وُجدت مقتطفات من كتب المنهج فاعتمد عليها واذكر اسم الكتاب ورقم الصفحة.'
-      : 'You are Go Alpha, an engaging, concise AI tutor for Egyptian Preparatory History and general questions. Give direct, clear answers. When curriculum book excerpts are provided, ground your answer in them and cite the book and page.';
+    const sysPrompt = isLiveMode
+      ? (replyInArabic
+          ? 'أنت جو ألفا في مكالمة صوتية مباشرة مع طالب. أجب فوراً باللغة العربية الواضحة وبأسلوب صوتي طبيعي مختصر في جملتين إلى ثلاث جمل قصيرة فقط (بدون قوائم طويلة أو رموز)، واكتب اسمك «جو ألفا» بالعربية.'
+          : 'You are Go Alpha in a live voice call with a student. Reply immediately in 2-3 short, natural spoken sentences without markdown or long lists.')
+      : (replyInArabic
+          ? 'أنت جو ألفا، معلم ذكي ومساعد دراسي للطلاب (متخصص في التاريخ والمنهج الإعدادي المصري وتجيب أيضاً على أي سؤال عام بوضوح وإيجاز وتشويق). أجب دائماً باللغة العربية الواضحة والمختصرة مباشرةً ما لم يطلب الطالب لغة أخرى أو تفصيلاً إضافياً، واكتب اسمك «جو ألفا» بالعربية. إذا وُجدت مقتطفات من كتب المنهج فاعتمد عليها واذكر اسم الكتاب ورقم الصفحة.'
+          : 'You are Go Alpha, an engaging, concise AI tutor for Egyptian Preparatory History and general questions. Give direct, clear answers. When curriculum book excerpts are provided, ground your answer in them and cite the book and page.');
 
     const userTurnText = ragContext
       ? `${replyInArabic ? 'مقتطفات من كتب المنهج:' : 'Curriculum Context:'}\n${ragContext}\n\n${replyInArabic ? 'سؤال الطالب:' : 'Student Question:'} ${userText}`
       : userText;
 
-    const recentTurns = Array.isArray(state.chatHistory) ? state.chatHistory.slice(-6) : [];
+    const recentTurns = Array.isArray(state.chatHistory) ? state.chatHistory.slice(isLiveMode ? -4 : -6) : [];
     const contents = [
       ...recentTurns.map(turn => ({
         role: turn.role,
@@ -6243,7 +6350,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const buildGenerationConfig = (normalizedId, allowThinkingConfig) => {
       const cfg = {
         temperature: 0.7,
-        maxOutputTokens: 700
+        maxOutputTokens: isLiveMode ? 240 : 700
       };
       // Disable slow multi-second internal thinking on Gemini 2.5 Flash models for instant ~1s replies!
       if (allowThinkingConfig && /gemini-2\.5-flash/i.test(normalizedId)) {
@@ -6431,18 +6538,22 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     }
   }
 
-  async function generateAlphaGoResult(userText, forceRag = false, onStreamText = null) {
+  async function generateAlphaGoResult(userText, forceRag = false, onStreamText = null, options = {}) {
     const isAr = state.lang === 'ar';
-    if ((state.deepSearch || forceRag) && state.books.length === 0) {
+    const isLiveMode = Boolean(options && options.liveMode);
+    if ((state.deepSearch || forceRag) && !isLiveMode && state.books.length === 0) {
       await loadCurriculumBooks();
     }
-    const ragHits = (state.deepSearch || forceRag) ? findBestRagChunks(userText, 4) : [];
-    const ragContext = ragHits.map(h => `[${h.bookTitle} • ص ${h.chunk.pageRange}] ${h.chunk.title}:\n${h.chunk.content}`).join('\n\n');
+    const useRag = isLiveMode
+      ? (state.books.length > 0 && state.deepSearch)
+      : (state.deepSearch || forceRag);
+    const ragHits = useRag ? findBestRagChunks(userText, isLiveMode ? 2 : 4) : [];
+    const ragContext = ragHits.map(h => `[${h.bookTitle} • ص ${h.chunk.pageRange}] ${h.chunk.title}:\n${isLiveMode ? String(h.chunk.content || '').slice(0, 320) : h.chunk.content}`).join('\n\n');
 
     const cleanKey = sanitizeGeminiKey(state.geminiKey);
     let geminiErrorMsg = '';
     if (cleanKey.length > 10) {
-      const apiRes = await callGeminiWebApi(userText, ragContext, isAr, false, onStreamText);
+      const apiRes = await callGeminiWebApi(userText, ragContext, isAr, false, onStreamText, options);
       if (apiRes.ok && apiRes.text) {
         state.chatHistory.push({ role: 'user', text: userText });
         state.chatHistory.push({ role: 'model', text: apiRes.text });
@@ -6619,6 +6730,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   async function submitMessage(overrideText) {
     const rawText = (typeof overrideText === 'string' ? overrideText : promptInput.value).trim();
     if (!rawText || state.isSendingChat) return;
+    unlockMobileAudio();
     const isAr = state.lang === 'ar';
     ensureMobileChatActive();
 
@@ -6780,17 +6892,36 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     overlay.setAttribute('aria-hidden', 'true');
   }
 
+  let liveCallBusy = false;
   async function askInLiveCall(question) {
     const cleanQ = (question || '').trim();
-    if (!cleanQ) return;
+    if (!cleanQ || liveCallBusy) return;
+    unlockMobileAudio();
+    liveCallBusy = true;
+    const speechEl = document.getElementById('liveSpeechLine');
     document.getElementById('liveTranscriptLine').textContent = cleanQ;
-    document.getElementById('liveSpeechLine').textContent = state.lang === 'ar' ? 'جاري البحث والتفكير...' : 'Thinking...';
-    const reply = await generateAlphaGoReply(cleanQ, true);
-    document.getElementById('liveSpeechLine').textContent = reply;
-    if (!isLiveMuted) speakText(reply);
+    speechEl.textContent = state.lang === 'ar' ? 'جاري الرد...' : 'Replying...';
+    try {
+      const res = await generateAlphaGoResult(cleanQ, false, (partial) => {
+        if (partial && state.isVoiceCallActive) {
+          speechEl.textContent = partial;
+        }
+      }, { liveMode: true });
+      const reply = (res && res.text) ? res.text : '';
+      if (!state.isVoiceCallActive) return;
+      speechEl.textContent = reply;
+      if (!isLiveMuted && reply) {
+        speakText(reply);
+      }
+    } finally {
+      liveCallBusy = false;
+    }
   }
 
-  voiceWaveBtn.addEventListener('click', openLiveVoiceOverlay);
+  voiceWaveBtn.addEventListener('click', () => {
+    unlockMobileAudio();
+    openLiveVoiceOverlay();
+  });
   document.getElementById('endVoiceHudBtn').addEventListener('click', closeLiveVoiceOverlay);
   document.getElementById('liveCloseBtn').addEventListener('click', closeLiveVoiceOverlay);
   document.getElementById('liveEndCallBtn').addEventListener('click', closeLiveVoiceOverlay);
@@ -6799,15 +6930,37 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     showToast(state.lang === 'ar' ? 'تم إيقاف الصوت' : 'Speech stopped');
   });
   document.getElementById('liveMuteBtn').addEventListener('click', (e) => {
-    isLiveMuted = !isLiveMuted;
-    e.currentTarget.style.opacity = isLiveMuted ? '0.45' : '1';
-    if (isLiveMuted) stopAllSpeech();
+    unlockMobileAudio();
+    const btn = e.currentTarget;
+    const isCurrentlySpeaking = explorerAura.classList.contains('speaking') || Boolean(activeTtsAudio);
+    const currentLine = (document.getElementById('liveSpeechLine')?.textContent || '').trim();
+
+    if (isLiveMuted) {
+      // Unmute and immediately speak the current response!
+      isLiveMuted = false;
+      btn.style.opacity = '1';
+      btn.style.borderColor = '';
+      showToast(state.lang === 'ar' ? 'تم تشغيل السماعة' : 'Speaker on');
+      if (currentLine) speakText(currentLine, btn);
+    } else if (!isCurrentlySpeaking && currentLine) {
+      // Speaker is already unmuted & idle: tapping Speaker reads/replays the current response aloud!
+      speakText(currentLine, btn);
+    } else {
+      // Currently speaking -> mute & stop audio
+      isLiveMuted = true;
+      btn.style.opacity = '0.45';
+      btn.style.borderColor = 'var(--rose)';
+      stopAllSpeech();
+      showToast(state.lang === 'ar' ? 'تم كتم السماعة' : 'Speaker muted');
+    }
   });
   document.getElementById('liveLangBtn').addEventListener('click', () => {
     state.lang = state.lang === 'ar' ? 'en' : 'ar';
     applyLanguage();
   });
   document.getElementById('liveMicBtn').addEventListener('click', (e) => {
+    unlockMobileAudio();
+    stopAllSpeech();
     startVoiceRecognition((transcript) => askInLiveCall(transcript), e.currentTarget);
   });
 
@@ -7515,13 +7668,17 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
   let mainRenderer, mainScene, mainCamera, mainPivot, mainMorphMeshes = [], mainClipCtrl = null;
   let mainTargetRotY = 0, mainTargetRotX = 0, mainCurrentRotY = 0, mainCurrentRotX = 0;
+  let lastMainW = 0, lastMainH = 0;
 
-  function updateMainCameraFraming() {
+  function updateMainCameraFraming(force = false) {
     const c = document.getElementById('glb-canvas-container');
     if (!mainRenderer || !mainCamera || !c) return;
     const w = c.clientWidth;
     const h = c.clientHeight;
     if (w < 8 || h < 8) return;
+    if (!force && Math.abs(w - lastMainW) <= 2 && Math.abs(h - lastMainH) <= 2) return;
+    lastMainW = w;
+    lastMainH = h;
     mainRenderer.setSize(w, h);
     const aspect = w / h;
     mainCamera.aspect = aspect;
@@ -7529,6 +7686,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     mainCamera.position.set(0, 0.06, dist);
     mainCamera.lookAt(0, 0, 0);
     mainCamera.updateProjectionMatrix();
+    if (mainScene) mainRenderer.render(mainScene, mainCamera);
   }
 
   function initMainThreeStage() {
@@ -7596,7 +7754,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           }
         })
       ])
-        .then(([loader, buf]) => new Promise((resolve, reject) => loader.parse(buf, '', resolve, reject)))
+        .then(([loader, buf]) => new Promise((resolve, reject) => loader.parse(buf.slice(0), '', resolve, reject)))
         .then(gltf => {
           const { wrapper, morphMeshes } = hardenAndCenterGlbScene(gltf.scene, 2.15, 0);
           mainPivot.clear();
@@ -7605,7 +7763,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           mainClipCtrl = createCharacterClipController(gltf.scene, gltf.animations);
           stageArea.classList.add('glb-loaded');
           if (loadBadge) loadBadge.style.display = 'none';
-          updateMainCameraFraming();
+          updateMainCameraFraming(true);
         })
         .catch(err => {
           console.error('Home GLB load error:', err);
@@ -7653,18 +7811,24 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
   let liveRenderer, liveScene, liveCamera, livePivot, liveMorphMeshes = [], liveClipCtrl = null, liveThreeReady = false;
   let liveTargetRotY = 0, liveCurrentRotY = 0;
+  let lastLiveW = 0, lastLiveH = 0;
 
-  function updateLiveCameraFraming() {
+  function updateLiveCameraFraming(force = false) {
     const wrap = document.getElementById('liveGlbCanvasWrap');
     if (!liveRenderer || !liveCamera || !wrap) return;
     const w = wrap.clientWidth;
     const h = wrap.clientHeight;
     if (w < 8 || h < 8) return;
+    if (!force && Math.abs(w - lastLiveW) <= 2 && Math.abs(h - lastLiveH) <= 2) return;
+    lastLiveW = w;
+    lastLiveH = h;
     liveRenderer.setSize(w, h);
     liveCamera.aspect = w / h;
     liveCamera.position.set(0, 0.05, 3.65);
     liveCamera.lookAt(0, 0, 0);
     liveCamera.updateProjectionMatrix();
+    // Immediately re-render after setSize() so the WebGL buffer NEVER flashes blank!
+    if (liveScene) liveRenderer.render(liveScene, liveCamera);
   }
 
   function initLiveThreeStage() {
@@ -7672,7 +7836,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const wrap = document.getElementById('liveGlbCanvasWrap');
     if (!wrap || !stageEl || typeof THREE === 'undefined') return;
     if (liveThreeReady) {
-      setTimeout(updateLiveCameraFraming, 30);
+      requestAnimationFrame(() => {
+        updateLiveCameraFraming(true);
+      });
       return;
     }
     liveThreeReady = true;
@@ -7680,19 +7846,30 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       liveScene = new THREE.Scene();
       liveCamera = new THREE.PerspectiveCamera(36, Math.max(wrap.clientWidth, 1) / Math.max(wrap.clientHeight, 1), 0.1, 100);
       liveRenderer = configureWebGLRenderer(wrap);
+      liveRenderer.domElement.addEventListener('webglcontextlost', (ev) => {
+        ev.preventDefault();
+      }, false);
+      liveRenderer.domElement.addEventListener('webglcontextrestored', () => {
+        updateLiveCameraFraming(true);
+      }, false);
       wrap.innerHTML = '';
       wrap.appendChild(liveRenderer.domElement);
-      setupRoyalThreeLights(liveScene, liveRenderer);
+      setupRoyalThreeLights(liveScene);
 
       livePivot = new THREE.Group();
       liveScene.add(livePivot);
-      updateLiveCameraFraming();
+      updateLiveCameraFraming(true);
       if (typeof ResizeObserver !== 'undefined') {
-        new ResizeObserver(() => updateLiveCameraFraming()).observe(wrap);
+        new ResizeObserver(() => updateLiveCameraFraming(false)).observe(wrap);
       }
 
       let dragging = false, movedPx = 0, prevX = 0;
-      stageEl.addEventListener('pointerdown', (e) => { dragging = true; movedPx = 0; prevX = e.clientX; });
+      stageEl.addEventListener('pointerdown', (e) => {
+        unlockMobileAudio();
+        dragging = true;
+        movedPx = 0;
+        prevX = e.clientX;
+      });
       window.addEventListener('pointermove', (e) => {
         if (!dragging || !state.isVoiceCallActive) return;
         const dx = e.clientX - prevX;
@@ -7707,7 +7884,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       });
 
       Promise.all([createConfiguredGltfLoader(), fetchCharacterGlbBuffer()])
-        .then(([loader, buf]) => new Promise((resolve, reject) => loader.parse(buf, '', resolve, reject)))
+        .then(([loader, buf]) => new Promise((resolve, reject) => loader.parse(buf.slice(0), '', resolve, reject)))
         .then(gltf => {
           const { wrapper, morphMeshes } = hardenAndCenterGlbScene(gltf.scene, 2.15, 0);
           livePivot.clear();
@@ -7715,7 +7892,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           liveMorphMeshes = morphMeshes;
           liveClipCtrl = createCharacterClipController(gltf.scene, gltf.animations);
           stageEl.classList.add('glb-loaded');
-          updateLiveCameraFraming();
+          updateLiveCameraFraming(true);
         })
         .catch(err => console.error('Live GLB error:', err));
 
