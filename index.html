@@ -3,12 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<!-- Google Tag Manager -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-WFHK4F9M"></script>
+<!-- Google Tag Manager (deferred until idle for instant page load) -->
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
+  window.addEventListener('DOMContentLoaded', function() {
+    setTimeout(function() {
+      var s = document.createElement('script');
+      s.async = true;
+      s.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-WFHK4F9M';
+      document.head.appendChild(s);
+    }, 3000);
+  }, { once: true });
 </script>
 <!-- End Google Tag Manager -->
 <meta name="theme-color" content="#0d071b">
@@ -36,8 +43,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="dns-prefetch" href="https://generativelanguage.googleapis.com">
-<link rel="preload" href="web-assets/models/go_alpha_web.glb" as="fetch" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preload" href="web-assets/models/go_alpha_web.glb.gz" as="fetch" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -203,15 +211,10 @@ button {
    ========================================================= */
 .liquid-glass {
   background: var(--glass-surface);
-  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
   border: 1.5px solid var(--gold-border);
   box-shadow:
-    0 12px 36px rgba(20, 8, 34, 0.58),
-    0 0 18px rgba(255, 209, 138, 0.16),
-    inset 0 2px 3px rgba(255, 246, 224, 0.48),
-    inset 1.5px 0 2px rgba(255, 234, 195, 0.28),
-    inset 0 -1.5px 3px rgba(255, 209, 138, 0.32);
+    0 8px 22px rgba(20, 8, 34, 0.52),
+    inset 0 1.5px 2px rgba(255, 246, 224, 0.36);
   position: relative;
 }
 
@@ -906,13 +909,16 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
   animation: explorerJump 0.68s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.stage-3d-area.glb-loaded .explorer-aura {
+  animation: none;
+}
+
 .explorer-aura::before {
   content: "";
   position: absolute;
   inset: 12%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 209, 138, 0.28) 0%, rgba(164, 92, 204, 0.14) 55%, transparent 75%);
-  filter: blur(18px);
+  background: radial-gradient(circle, rgba(255, 209, 138, 0.22) 0%, rgba(164, 92, 204, 0.10) 55%, transparent 74%);
   pointer-events: none;
 }
 
@@ -920,12 +926,11 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 18px rgba(255, 209, 138, 0.28));
-  transition: filter 0.25s ease, transform 0.25s ease;
+  transition: transform 0.25s ease;
 }
 
 .explorer-aura.speaking .explorer-img {
-  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 28px rgba(255, 209, 138, 0.65));
+  transform: scale(1.02);
 }
 
 .explorer-speech-chip {
@@ -977,11 +982,9 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
   max-width: calc(100% - 16px);
   padding: 8px 15px;
   border-radius: 99px;
-  background: rgba(34, 16, 54, 0.92);
+  background: rgba(34, 16, 54, 0.96);
   border: 1.5px solid var(--gold-primary);
-  box-shadow: 0 12px 32px rgba(10, 4, 20, 0.82), 0 0 22px rgba(255, 209, 138, 0.35);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 8px 20px rgba(10, 4, 20, 0.72);
   display: none;
   align-items: center;
   gap: 10px;
@@ -1977,15 +1980,11 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
   width: 100%;
   direction: ltr;
   border-radius: 99px;
-  background: var(--glass-pill);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  background: rgba(44, 21, 68, 0.95);
   border: 1.8px solid var(--gold-border-strong);
   box-shadow:
-    0 12px 32px rgba(20, 8, 34, 0.65),
-    0 0 22px rgba(255, 209, 138, 0.24),
-    inset 0 2px 2.5px rgba(255, 246, 224, 0.5),
-    inset 0 -1.5px 2px rgba(255, 209, 138, 0.35);
+    0 8px 22px rgba(20, 8, 34, 0.58),
+    inset 0 1.5px 2px rgba(255, 246, 224, 0.36);
   padding: 0 clamp(10px, 1vw, 14px);
   display: flex;
   align-items: center;
@@ -2258,11 +2257,10 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
   border-radius: 99px;
   font-size: 12.5px;
   font-weight: 700;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.28s ease;
+  transition: opacity 0.22s ease;
   z-index: 80;
   display: flex;
   align-items: center;
@@ -2278,9 +2276,7 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(9, 4, 18, 0.78);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(9, 4, 18, 0.84);
   display: none;
   align-items: center;
   justify-content: center;
@@ -4043,7 +4039,7 @@ body.is-mobile-view .mob-nav-label {
       </div>
       <button type="button" class="drawer-close-circle" style="width:34px;height:34px;flex:none;" data-close-modal="videoPlayerModal">✕</button>
     </div>
-    <video id="lessonVideoPlayer" class="lesson-video-el" controls playsinline preload="metadata" poster="web-assets/images/thumb_prep3_u4_l3_national_struggle.jpg">
+    <video id="lessonVideoPlayer" class="lesson-video-el" controls playsinline preload="none" poster="web-assets/images/thumb_prep3_u4_l3_national_struggle.jpg">
       <source src="web-assets/videos/prep3_u4_l3_national_struggle.mp4" type="video/mp4">
     </video>
     <p id="videoModalDesc" style="font-size:12.5px;color:var(--text-muted);line-height:1.6;"></p>
@@ -4058,7 +4054,6 @@ body.is-mobile-view .mob-nav-label {
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /* =========================================================
    ALPHA GO — BILINGUAL ROYAL WEB + APK MOBILE ENGINE
@@ -4899,7 +4894,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     };
 
     try {
-      await waitForSpeechVoices(280);
+      await waitForSpeechVoices(120);
       if (sessionId !== speechSessionId) return;
 
       if (hasArabic) {
@@ -6212,7 +6207,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     return 10;
   }
 
-  async function callGeminiWebApi(userText, ragContext, isAr, forceModelRefresh = false) {
+  async function callGeminiWebApi(userText, ragContext, isAr, forceModelRefresh = false, onStreamText = null) {
     const cleanKey = sanitizeGeminiKey(state.geminiKey);
     if (cleanKey.length < 20) {
       return { ok: false, noKey: true, errorMessage: '' };
@@ -6220,14 +6215,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
     const replyInArabic = /[\u0600-\u06FF]/.test(String(userText || '')) || isAr;
     const sysPrompt = replyInArabic
-      ? 'أنت جو ألفا، معلم ذكي ومساعد دراسي للطلاب (متخصص في التاريخ والمنهج الإعدادي المصري وتجيب أيضاً على أي سؤال عام بوضوح وتشويق). أجب دائماً باللغة العربية الواضحة فقط ما لم يطلب الطالب لغة أخرى، واكتب اسمك «جو ألفا» بالعربية. إذا وُجدت مقتطفات من كتب المنهج فاعتمد عليها واذكر اسم الكتاب ورقم الصفحة.'
-      : 'You are Go Alpha, an engaging AI tutor for Egyptian Preparatory History and general questions. When curriculum book excerpts are provided, ground your answer in them and cite the book and page.';
+      ? 'أنت جو ألفا، معلم ذكي ومساعد دراسي للطلاب (متخصص في التاريخ والمنهج الإعدادي المصري وتجيب أيضاً على أي سؤال عام بوضوح وإيجاز وتشويق). أجب دائماً باللغة العربية الواضحة والمختصرة مباشرةً ما لم يطلب الطالب لغة أخرى أو تفصيلاً إضافياً، واكتب اسمك «جو ألفا» بالعربية. إذا وُجدت مقتطفات من كتب المنهج فاعتمد عليها واذكر اسم الكتاب ورقم الصفحة.'
+      : 'You are Go Alpha, an engaging, concise AI tutor for Egyptian Preparatory History and general questions. Give direct, clear answers. When curriculum book excerpts are provided, ground your answer in them and cite the book and page.';
 
     const userTurnText = ragContext
       ? `${replyInArabic ? 'مقتطفات من كتب المنهج:' : 'Curriculum Context:'}\n${ragContext}\n\n${replyInArabic ? 'سؤال الطالب:' : 'Student Question:'} ${userText}`
       : userText;
 
-    const recentTurns = Array.isArray(state.chatHistory) ? state.chatHistory.slice(-8) : [];
+    const recentTurns = Array.isArray(state.chatHistory) ? state.chatHistory.slice(-6) : [];
     const contents = [
       ...recentTurns.map(turn => ({
         role: turn.role,
@@ -6245,28 +6240,72 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
       }
     };
 
+    const buildGenerationConfig = (normalizedId, allowThinkingConfig) => {
+      const cfg = {
+        temperature: 0.7,
+        maxOutputTokens: 700
+      };
+      // Disable slow multi-second internal thinking on Gemini 2.5 Flash models for instant ~1s replies!
+      if (allowThinkingConfig && /gemini-2\.5-flash/i.test(normalizedId)) {
+        cfg.thinkingConfig = { thinkingBudget: 0 };
+      }
+      return cfg;
+    };
+
     const triedModels = new Set();
-    const attemptModel = async (modelId) => {
+    const attemptModel = async (modelId, allowThinkingConfig = true) => {
       const normalizedId = String(modelId || '').replace(/^models\//, '').trim();
-      if (!normalizedId || triedModels.has(normalizedId)) return { tried: false };
-      triedModels.add(normalizedId);
+      const attemptKey = `${normalizedId}|${allowThinkingConfig ? 1 : 0}`;
+      if (!normalizedId || triedModels.has(attemptKey)) return { tried: false };
+      triedModels.add(attemptKey);
+
+      const useStreaming = typeof onStreamText === 'function' && !forceModelRefresh;
+      const endpoint = useStreaming
+        ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(normalizedId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(cleanKey)}`
+        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(normalizedId)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
 
       try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(normalizedId)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: sysPrompt }] },
-              contents,
-              generationConfig: {
-                temperature: 0.7,
-                maxOutputTokens: 1024
-              }
-            })
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: sysPrompt }] },
+            contents,
+            generationConfig: buildGenerationConfig(normalizedId, allowThinkingConfig)
+          })
+        });
+
+        if (res.ok && useStreaming && res.body && res.body.getReader) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let fullText = '';
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || '';
+            for (const line of lines) {
+              if (!line.startsWith('data:')) continue;
+              const payload = line.slice(5).trim();
+              if (!payload || payload === '[DONE]') continue;
+              try {
+                const chunk = JSON.parse(payload);
+                const piece = extractGeminiResponseText(chunk);
+                if (piece) {
+                  fullText += piece;
+                  try { onStreamText(fullText); } catch (_) {}
+                }
+              } catch (_) {}
+            }
           }
-        );
+          if (fullText.trim()) {
+            lastWorkingGeminiModel = normalizedId;
+            return { tried: true, ok: true, text: fullText.trim(), modelId: normalizedId };
+          }
+          return { tried: true, ok: false, fatal: false };
+        }
 
         const data = await res.json().catch(() => null);
         if (res.ok && data) {
@@ -6282,8 +6321,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
           return { tried: true, ok: false, fatal: false };
         }
 
-        recordErr(res.status, data, normalizedId);
         const msgLower = String(data?.error?.message || '').toLowerCase();
+        // If a model rejects thinkingConfig with HTTP 400, immediately retry the same model without it
+        if (allowThinkingConfig && res.status === 400 && (msgLower.includes('thinking') || msgLower.includes('unknown name'))) {
+          return await attemptModel(normalizedId, false);
+        }
+
+        recordErr(res.status, data, normalizedId);
         const isFatal = res.status === 401 || res.status === 403 || (res.status === 400 && (msgLower.includes('api key') || msgLower.includes('api_key_invalid')));
         return { tried: true, ok: false, fatal: isFatal };
       } catch (err) {
@@ -6295,7 +6339,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     // Fast path: try the known/preferred model directly without an extra /v1beta/models round-trip
     if (!forceModelRefresh) {
       const fastModel = lastWorkingGeminiModel || preferred;
-      const fastRes = await attemptModel(fastModel);
+      const fastRes = await attemptModel(fastModel, true);
       if (fastRes.ok) {
         return { ok: true, text: fastRes.text, modelId: fastRes.modelId };
       }
@@ -6338,7 +6382,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     }
 
     for (const modelId of candidateModels) {
-      const res = await attemptModel(modelId);
+      const res = await attemptModel(modelId, true);
       if (res.ok) {
         return { ok: true, text: res.text, modelId: res.modelId };
       }
@@ -6387,15 +6431,18 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     }
   }
 
-  async function generateAlphaGoResult(userText, forceRag = false) {
+  async function generateAlphaGoResult(userText, forceRag = false, onStreamText = null) {
     const isAr = state.lang === 'ar';
+    if ((state.deepSearch || forceRag) && state.books.length === 0) {
+      await loadCurriculumBooks();
+    }
     const ragHits = (state.deepSearch || forceRag) ? findBestRagChunks(userText, 4) : [];
     const ragContext = ragHits.map(h => `[${h.bookTitle} • ص ${h.chunk.pageRange}] ${h.chunk.title}:\n${h.chunk.content}`).join('\n\n');
 
     const cleanKey = sanitizeGeminiKey(state.geminiKey);
     let geminiErrorMsg = '';
     if (cleanKey.length > 10) {
-      const apiRes = await callGeminiWebApi(userText, ragContext, isAr);
+      const apiRes = await callGeminiWebApi(userText, ragContext, isAr, false, onStreamText);
       if (apiRes.ok && apiRes.text) {
         state.chatHistory.push({ role: 'user', text: userText });
         state.chatHistory.push({ role: 'model', text: apiRes.text });
@@ -6630,7 +6677,15 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
         return;
       }
 
-      const result = await generateAlphaGoResult(rawText);
+      const streamBody = thinkingBubble.querySelector('.msg-ai-body');
+      const result = await generateAlphaGoResult(rawText, false, (partial) => {
+        if (streamBody && partial) {
+          streamBody.style.color = '';
+          streamBody.style.fontWeight = '';
+          streamBody.textContent = partial;
+          scrollChatToBottom();
+        }
+      });
       thinkingBubble.remove();
       appendAiMessage(result.text, result.ragHits);
     } finally {
@@ -7169,9 +7224,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
   /* ---------------------------------------------------------
      6. THREE.JS FRAMELESS 3D CHARACTER & GLB ARTIFACT ENGINE
      --------------------------------------------------------- */
+  const CHARACTER_GLB_GZ_URL = 'web-assets/models/go_alpha_web.glb.gz';
   const CHARACTER_GLB_URL = 'web-assets/models/go_alpha_web.glb';
   const CHARACTER_GLB_FALLBACK_URL = 'web-assets/models/sample_boy_rigged.glb';
-  const CHARACTER_GLB_CACHE_NAME = 'go-alpha-3d-v2';
+  const CHARACTER_GLB_CACHE_NAME = 'go-alpha-3d-v3';
   let cachedCharacterBufferPromise = null;
   let glbProgressListeners = [];
 
@@ -7192,42 +7248,52 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     return loader;
   }
 
-  async function fetchGlbWithProgress(url) {
+  async function fetchGlbWithProgress(url, isGzipped = false) {
     const res = await fetch(url, { cache: 'default' });
     if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
     const contentLength = parseInt(res.headers.get('content-length') || '0', 10);
+    let rawBuffer;
     if (!res.body || !res.body.getReader) {
-      const buf = await res.arrayBuffer();
+      rawBuffer = await res.arrayBuffer();
       notifyGlbProgress(100);
-      return buf;
-    }
-    const reader = res.body.getReader();
-    const chunks = [];
-    let received = 0;
-    let lastReportedPct = -1;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value && value.byteLength) {
-        chunks.push(value);
-        received += value.byteLength;
-        if (contentLength > 0) {
-          const pct = Math.min(99, Math.round((received / contentLength) * 100));
-          if (pct !== lastReportedPct) {
-            lastReportedPct = pct;
-            notifyGlbProgress(pct);
+    } else {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+      let lastReportedPct = -1;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength) {
+          chunks.push(value);
+          received += value.byteLength;
+          if (contentLength > 0) {
+            const pct = Math.min(99, Math.round((received / contentLength) * 100));
+            if (pct !== lastReportedPct) {
+              lastReportedPct = pct;
+              notifyGlbProgress(pct);
+            }
           }
         }
       }
+      const merged = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      rawBuffer = merged.buffer;
+      notifyGlbProgress(100);
     }
-    const merged = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
+    if (isGzipped) {
+      if (typeof DecompressionStream === 'undefined') {
+        throw new Error('DecompressionStream unavailable');
+      }
+      const ds = new DecompressionStream('gzip');
+      const stream = new Blob([rawBuffer]).stream().pipeThrough(ds);
+      return await new Response(stream).arrayBuffer();
     }
-    notifyGlbProgress(100);
-    return merged.buffer;
+    return rawBuffer;
   }
 
   function fetchCharacterGlbBuffer(onProgress = null) {
@@ -7236,8 +7302,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     }
     if (!cachedCharacterBufferPromise) {
       cachedCharacterBufferPromise = (async () => {
-        // 1. Instant hit from persistent Cache Storage API on repeat visits (0 KB network)
-        if (typeof window !== 'undefined' && 'caches' in window && window.location && window.location.protocol.startsWith('http')) {
+        const canUseCache = typeof window !== 'undefined' && 'caches' in window && window.location && window.location.protocol.startsWith('http');
+        if (canUseCache) {
+          // Purge obsolete v2 cache so browsers immediately switch to the lossless v3 model
+          caches.delete('go-alpha-3d-v2').catch(() => {});
           try {
             const cache = await caches.open(CHARACTER_GLB_CACHE_NAME);
             const cachedRes = await cache.match(CHARACTER_GLB_URL);
@@ -7253,28 +7321,44 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
           }
         }
 
-        // 2. Download optimized 4.5 MB Meshopt web GLB with live progress & persist in Cache API
-        try {
-          const buf = await fetchGlbWithProgress(CHARACTER_GLB_URL);
-          if (buf && buf.byteLength > 1024) {
-            if (typeof window !== 'undefined' && 'caches' in window && window.location && window.location.protocol.startsWith('http')) {
-              caches.open(CHARACTER_GLB_CACHE_NAME)
-                .then(cache => cache.put(CHARACTER_GLB_URL, new Response(buf.slice(0), {
-                  headers: {
-                    'Content-Type': 'model/gltf-binary',
-                    'Content-Length': String(buf.byteLength)
-                  }
-                })))
-                .catch(() => {});
+        const saveToCache = (buf) => {
+          if (!canUseCache) return;
+          caches.open(CHARACTER_GLB_CACHE_NAME)
+            .then(cache => cache.put(CHARACTER_GLB_URL, new Response(buf.slice(0), {
+              headers: {
+                'Content-Type': 'model/gltf-binary',
+                'Content-Length': String(buf.byteLength)
+              }
+            })))
+            .catch(() => {});
+        };
+
+        // 1. Download compact 5.0 MB lossless .glb.gz and decompress natively (~35ms)
+        if (typeof DecompressionStream !== 'undefined') {
+          try {
+            const buf = await fetchGlbWithProgress(CHARACTER_GLB_GZ_URL, true);
+            if (buf && buf.byteLength > 1024) {
+              saveToCache(buf);
+              return buf;
             }
+          } catch (err) {
+            console.warn('Gzipped GLB fetch fallback to uncompressed:', err);
+          }
+        }
+
+        // 2. Fallback to uncompressed lossless web GLB (7.0 MB)
+        try {
+          const buf = await fetchGlbWithProgress(CHARACTER_GLB_URL, false);
+          if (buf && buf.byteLength > 1024) {
+            saveToCache(buf);
             return buf;
           }
         } catch (err) {
-          console.warn('Optimized GLB fetch failed, falling back to full model:', err);
+          console.warn('Web GLB fetch fallback:', err);
         }
 
-        // 3. Fallback to full model if optimized asset is unavailable
-        const fallbackBuf = await fetchGlbWithProgress(CHARACTER_GLB_FALLBACK_URL);
+        // 3. Last resort fallback to full model
+        const fallbackBuf = await fetchGlbWithProgress(CHARACTER_GLB_FALLBACK_URL, false);
         if (!fallbackBuf || fallbackBuf.byteLength <= 1024) {
           throw new Error('Failed to load character GLB');
         }
@@ -7295,12 +7379,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
         const mats = Array.isArray(node.material) ? node.material : [node.material];
         mats.forEach(mat => {
           if (!mat) return;
-          mat.side = THREE.DoubleSide;
+          mat.side = isArtifact ? THREE.DoubleSide : THREE.FrontSide;
           if (typeof mat.metalness === 'number' && mat.metalness > (isArtifact ? 0.35 : 0.25)) {
             mat.metalness = 0.0;
-          }
-          if (typeof mat.envMapIntensity === 'number') {
-            mat.envMapIntensity = isArtifact ? 0.90 : 0.72;
           }
           mat.needsUpdate = true;
         });
@@ -7359,29 +7440,20 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     };
   }
 
-  function setupRoyalThreeLights(scene, renderer = null) {
-    if (renderer) {
-      try {
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-        pmrem.dispose();
-      } catch (e) {
-        console.warn('RoomEnvironment IBL unavailable:', e);
-      }
-    }
+  function setupRoyalThreeLights(scene) {
+    // Crisp, zero-latency studio 3-point + hemisphere lighting (avoids 1-2s mobile PMREM freeze)
+    scene.add(new THREE.HemisphereLight(0xfffdf8, 0x3b2259, 1.35));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
 
-    scene.add(new THREE.HemisphereLight(0xf8fafc, 0x2b1742, 0.95));
-    scene.add(new THREE.AmbientLight(0xffffff, 0.34));
-
-    const keyLight = new THREE.DirectionalLight(0xfff5e8, 2.05);
+    const keyLight = new THREE.DirectionalLight(0xfff7ec, 1.85);
     keyLight.position.set(2.4, 4.2, 3.8);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xf1f5f9, 0.72);
+    const fillLight = new THREE.DirectionalLight(0xf1f5f9, 0.90);
     fillLight.position.set(-2.8, 1.6, 2.8);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffeedd, 0.45);
+    const rimLight = new THREE.DirectionalLight(0xffeedd, 0.55);
     rimLight.position.set(0.0, 2.6, -3.5);
     scene.add(rimLight);
   }
@@ -7389,13 +7461,19 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
   function configureWebGLRenderer(container) {
     const w = Math.max(container.clientWidth || 320, 1);
     const h = Math.max(container.clientHeight || 320, 1);
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
-    const maxPixelRatio = (window.innerWidth <= 768) ? 1.5 : 1.75;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
+    const dpr = window.devicePixelRatio || 1;
+    const isMobileScreen = window.innerWidth <= 768;
+    const renderer = new THREE.WebGLRenderer({
+      alpha: true,
+      antialias: !(isMobileScreen && dpr >= 2),
+      powerPreference: 'high-performance'
+    });
+    const maxPixelRatio = isMobileScreen ? 1.25 : 1.5;
+    renderer.setPixelRatio(Math.min(dpr, maxPixelRatio));
     renderer.setSize(w, h);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping || THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = 1.08;
     return renderer;
   }
 
@@ -7851,14 +7929,17 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
   function bootAlphaGoWeb() {
     if (appBooted) return;
     appBooted = true;
-    // Start 3D model fetch & stage initialization immediately for fastest first render
+    // Start 3D model fetch & UI immediately with zero blocking tasks
     initMainThreeStage();
     updateResponsiveLayoutMode();
     updateKeyDots();
     applyLanguage();
-    initWebFirebaseAuth();
-    // Defer RAG curriculum JSON fetch slightly so 3D model gets priority bandwidth
-    setTimeout(() => { loadCurriculumBooks(); }, 450);
+    // Lazy-load Firebase Auth only when needed (returning user or on Sign-In click) to save ~200 KB on boot
+    if (localStorage.getItem('alpha_go_user_email') || /[?&](code|state)=/.test(window.location.search)) {
+      setTimeout(() => { initWebFirebaseAuth(); }, 1800);
+    }
+    // Defer RAG curriculum JSON fetch until idle so page & 3D model stay ultra-lightweight
+    setTimeout(() => { if (state.books.length === 0) loadCurriculumBooks(); }, 1500);
   }
 
   if (document.readyState !== 'loading') {
