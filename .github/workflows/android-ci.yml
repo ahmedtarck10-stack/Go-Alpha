@@ -241,8 +241,11 @@ jobs:
             [ -f "$vf" ] && cp "$vf" "_site/$vf"
           done
           cp -r web-assets _site/web-assets
+          if [ -f _site/web-assets/models/go_alpha_web.glb ]; then
+            rm -f _site/web-assets/models/sample_boy_rigged.glb
+          fi
           touch _site/.nojekyll
-          ls -lh _site/ _site/web-assets/
+          ls -lh _site/ _site/web-assets/ _site/web-assets/models/
 
       - name: Upload standalone Website artifact
         uses: actions/upload-artifact@v4
