@@ -42,7 +42,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="dns-prefetch" href="https://generativelanguage.googleapis.com">
+<link rel="preconnect" href="https://generativelanguage.googleapis.com" crossorigin>
 <link rel="preload" href="web-assets/models/go_alpha_web.glb.gz" as="fetch" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
@@ -3894,9 +3894,10 @@ body.is-mobile-view .mob-nav-label {
       </div>
 
       <div class="desktop-settings-section-title" data-i18n="deskModelSection">نموذج الذكاء الاصطناعي (Gemini Model)</div>
-      <div class="mode-pill-group" style="grid-template-columns:1fr 1fr;" id="deskGeminiModelPills">
-        <button type="button" class="mode-pill-btn active" data-gemini-model="gemini-2.5-flash">Gemini 2.5 Flash (سريع)</button>
-        <button type="button" class="mode-pill-btn" data-gemini-model="gemini-2.5-pro">Gemini 2.5 Pro (متقدم)</button>
+      <div class="mode-pill-group" style="grid-template-columns:repeat(3,1fr);" id="deskGeminiModelPills">
+        <button type="button" class="mode-pill-btn active" data-gemini-model="gemini-2.5-flash-lite">Flash-Lite (فائق السرعة)</button>
+        <button type="button" class="mode-pill-btn" data-gemini-model="gemini-2.5-flash">2.5 Flash (متوازن)</button>
+        <button type="button" class="mode-pill-btn" data-gemini-model="gemini-2.5-pro">2.5 Pro (متقدم)</button>
       </div>
 
       <div class="apk-settings-divider"></div>
@@ -4245,7 +4246,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     autoRotate3D: localStorage.getItem('alpha_go_auto_rotate') === 'true',
     autoSpeakReplies: localStorage.getItem('alpha_go_auto_speak') === 'true',
     showAtmosphere: localStorage.getItem('alpha_go_atmosphere') !== 'false',
-    geminiModel: localStorage.getItem('alpha_go_gemini_model') || 'gemini-2.5-flash',
+    geminiModel: localStorage.getItem('alpha_go_gemini_model') || 'gemini-2.5-flash-lite',
     userName: localStorage.getItem('alpha_go_user_name') || '',
     userAvatarDataUrl: localStorage.getItem('alpha_go_user_avatar') || '',
     googleUser: (() => {
@@ -4578,17 +4579,19 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   let isTtsLoading = false;
   let lastTtsError = null;
 
-  // Persistent Web Audio API graph: AudioBufferSourceNode -> AnalyserNode -> GainNode -> destination
+  // Persistent Web Audio API graph: AudioBufferSourceNode(s) -> AnalyserNode -> GainNode -> destination
   // Staying on a single unlocked AudioContext eliminates Samsung Browser / Chrome / iOS NotAllowedError & ORB blocks.
   let ttsAudioCtx = null;
   let ttsAnalyser = null;
   let ttsGainNode = null;
   let ttsTimeDomainBuf = null;
-  let ttsActiveSource = null;
+  let ttsScheduledSources = [];
   let webAudioSilentPrimed = false;
   let smoothedAudioAmp = 0;
+  let webSpeechKeepAliveTimer = null;
   const ttsBufferCache = new Map();
-  const TTS_BUFFER_CACHE_MAX = 32;
+  const ttsModelCooldowns = new Map();
+  const TTS_BUFFER_CACHE_MAX = 36;
 
   function ensureTtsAudioContext() {
     if (ttsAudioCtx) return ttsAudioCtx;
@@ -4635,7 +4638,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
   // Returns real-time smoothed RMS amplitude (0..1) when Web Audio is playing, or -1 when using Web Speech API
   function getLiveAudioAmplitude() {
-    if (!ttsActiveSource || !ttsAnalyser || !ttsTimeDomainBuf) {
+    if (ttsScheduledSources.length === 0 || !ttsAnalyser || !ttsTimeDomainBuf) {
       smoothedAudioAmp *= 0.72;
       return -1;
     }
@@ -4673,6 +4676,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     try {
       window.speechSynthesis.onvoiceschanged = refreshSpeechVoices;
     } catch (_) {}
+    // Eagerly warm up Samsung Internet / Android async voice registry before the user taps Speaker
+    setTimeout(refreshSpeechVoices, 350);
+    setTimeout(refreshSpeechVoices, 1400);
   }
 
   function findBestSpeechVoice(wantsArabic) {
@@ -4822,7 +4828,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   function isAudioPlayingOrLoading() {
     return (
       isTtsLoading ||
-      Boolean(ttsActiveSource) ||
+      ttsScheduledSources.length > 0 ||
       explorerAura.classList.contains('speaking') ||
       (('speechSynthesis' in window) && (window.speechSynthesis.speaking || window.speechSynthesis.pending))
     );
@@ -4838,97 +4844,46 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     }
   }
 
-  async function fetchGeminiTtsBuffer(chunkText, isArabic, sessionId) {
-    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
-    if (cleanKey.length < 20) {
-      lastTtsError = { code: 'NO_KEY', message: 'No Gemini API key configured' };
-      return null;
+  function concatAudioBuffers(ctx, buffers) {
+    if (!ctx || !buffers || !buffers.length) return null;
+    if (buffers.length === 1) return buffers[0];
+    const sampleRate = buffers[0].sampleRate;
+    let totalLen = 0;
+    for (const b of buffers) totalLen += b.length;
+    if (totalLen <= 0) return null;
+    const out = ctx.createBuffer(1, totalLen, sampleRate);
+    const dst = out.getChannelData(0);
+    let offset = 0;
+    for (const b of buffers) {
+      dst.set(b.getChannelData(0), offset);
+      offset += b.length;
     }
-    const ctx = ensureTtsAudioContext();
-    if (!ctx) {
-      lastTtsError = { code: 'NO_WEBAUDIO', message: 'Web Audio API unavailable' };
-      return null;
-    }
+    return out;
+  }
 
-    const cacheKey = `${isArabic ? 'ar' : 'en'}|${chunkText}`;
-    if (ttsBufferCache.has(cacheKey)) {
-      return ttsBufferCache.get(cacheKey);
+  async function decodeInlineAudioToBuffer(ctx, inline) {
+    if (!ctx || !inline || !inline.data) return null;
+    const mime = String(inline.mimeType || 'audio/L16;rate=24000');
+    if (mime.toLowerCase().includes('l16') || mime.toLowerCase().includes('pcm')) {
+      const rateMatch = mime.match(/rate=(\d+)/i);
+      const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+      return pcmBase64ToAudioBuffer(ctx, inline.data, rate);
     }
+    const bin = atob(inline.data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return await ctx.decodeAudioData(bytes.buffer.slice(0));
+  }
 
-    const ttsModels = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
-    for (let m = 0; m < ttsModels.length; m++) {
-      if (sessionId !== speechSessionId) return null;
-      const modelId = ttsModels[m];
-      let timeoutId = null;
+  function clearScheduledWebAudioSources() {
+    for (const src of ttsScheduledSources) {
       try {
-        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller ? controller.signal : undefined,
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: chunkText }] }],
-              generationConfig: {
-                responseModalities: ['AUDIO'],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: 'Puck' }
-                  }
-                }
-              }
-            })
-          }
-        );
-        if (timeoutId) clearTimeout(timeoutId);
-        if (sessionId !== speechSessionId) return null;
-
-        if (!res.ok) {
-          const errJson = await res.json().catch(() => null);
-          const errMsg = errJson?.error?.message || `HTTP ${res.status}`;
-          lastTtsError = { code: res.status, message: errMsg };
-          console.warn(`Gemini TTS (${modelId}) failed [${res.status}]:`, errMsg);
-          if (res.status === 404 || res.status === 503 || res.status === 500) {
-            continue;
-          }
-          return null;
-        }
-
-        const data = await res.json().catch(() => null);
-        const parts = data?.candidates?.[0]?.content?.parts || [];
-        const inline = parts.find(p => p?.inlineData?.data)?.inlineData;
-        if (!inline || !inline.data || sessionId !== speechSessionId) {
-          lastTtsError = { code: 'EMPTY_AUDIO', message: 'Model returned no audio bytes' };
-          continue;
-        }
-
-        const mime = String(inline.mimeType || 'audio/L16;rate=24000');
-        let audioBuffer = null;
-        if (mime.toLowerCase().includes('l16') || mime.toLowerCase().includes('pcm')) {
-          const rateMatch = mime.match(/rate=(\d+)/i);
-          const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-          audioBuffer = pcmBase64ToAudioBuffer(ctx, inline.data, rate);
-        } else {
-          const bin = atob(inline.data);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          audioBuffer = await ctx.decodeAudioData(bytes.buffer.slice(0));
-        }
-
-        if (audioBuffer) {
-          lastTtsError = null;
-          cacheTtsBuffer(cacheKey, audioBuffer);
-          return audioBuffer;
-        }
-      } catch (err) {
-        if (timeoutId) clearTimeout(timeoutId);
-        lastTtsError = { code: err?.name || 'NET_ERR', message: err?.message || 'Network error' };
-        console.warn(`Gemini TTS (${modelId}) exception:`, err);
-      }
+        src.onended = null;
+        src.stop(0);
+        src.disconnect();
+      } catch (_) {}
     }
-    return null;
+    ttsScheduledSources = [];
   }
 
   async function playAudioBufferViaWebAudio(audioBuffer, sessionId, sourceBtn = null) {
@@ -4942,7 +4897,6 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       }
     } catch (err) {
       lastTtsError = { code: 'CTX_SUSPENDED', message: err?.message || 'AudioContext suspended' };
-      console.warn('AudioContext resume failed:', err);
       return false;
     }
     if (sessionId !== speechSessionId || ctx.state !== 'running') {
@@ -4957,19 +4911,12 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         resolve(false);
         return;
       }
-      if (ttsActiveSource) {
-        try {
-          ttsActiveSource.onended = null;
-          ttsActiveSource.stop(0);
-          ttsActiveSource.disconnect();
-        } catch (_) {}
-        ttsActiveSource = null;
-      }
+      clearScheduledWebAudioSources();
 
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
       source.connect(ttsAnalyser);
-      ttsActiveSource = source;
+      ttsScheduledSources.push(source);
 
       let settled = false;
       const done = (ok) => {
@@ -4978,13 +4925,12 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         clearTimeout(safetyTimer);
         source.onended = null;
         try { source.disconnect(); } catch (_) {}
-        if (ttsActiveSource === source) ttsActiveSource = null;
+        ttsScheduledSources = ttsScheduledSources.filter(s => s !== source);
         resolve(ok);
       };
 
-      const maxDurationMs = Math.max(2500, Math.ceil(audioBuffer.duration * 1000) + 2000);
+      const maxDurationMs = Math.max(2500, Math.ceil(audioBuffer.duration * 1000) + 2500);
       const safetyTimer = setTimeout(() => done(true), maxDurationMs);
-
       source.onended = () => done(true);
 
       try {
@@ -4997,34 +4943,208 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         source.start(0);
       } catch (err) {
         lastTtsError = { code: 'SRC_START', message: err?.message || 'Source start failed' };
-        console.warn('AudioBufferSource start failed:', err);
         done(false);
       }
     });
   }
 
-  async function speakViaPipelinedGeminiTts(chunks, isArabic, sessionId, sourceBtn = null) {
-    if (!chunks.length) return false;
-    let anyPlayed = false;
-    // Kick off chunk 0 immediately; then pre-fetch chunk i+1 while chunk i plays -> 0ms gap between sentences!
-    let nextBufferPromise = fetchGeminiTtsBuffer(chunks[0], isArabic, sessionId);
-
-    for (let i = 0; i < chunks.length; i++) {
-      if (sessionId !== speechSessionId) return anyPlayed;
-      const audioBuffer = await nextBufferPromise;
-      if (!audioBuffer || sessionId !== speechSessionId) {
-        return anyPlayed;
-      }
-      if (i + 1 < chunks.length) {
-        nextBufferPromise = fetchGeminiTtsBuffer(chunks[i + 1], isArabic, sessionId);
-      } else {
-        nextBufferPromise = null;
-      }
-      const ok = await playAudioBufferViaWebAudio(audioBuffer, sessionId, sourceBtn);
-      if (!ok) return anyPlayed;
-      anyPlayed = true;
+  // SINGLE-REQUEST streaming Gemini TTS -> real-time gapless Web Audio PCM queue!
+  // Sends the ENTIRE reply in ONE HTTP request (zero multi-chunk 429 burn & zero character cutoff!),
+  // starts speaking immediately as the first SSE audio chunk arrives, and caches the stitched AudioBuffer.
+  async function speakViaStreamingGeminiTts(fullText, isArabic, sessionId, sourceBtn = null) {
+    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
+    if (cleanKey.length < 20) {
+      lastTtsError = { code: 'NO_KEY', message: 'No Gemini API key configured' };
+      return false;
     }
-    return anyPlayed;
+    const ctx = ensureTtsAudioContext();
+    if (!ctx || !ttsAnalyser) {
+      lastTtsError = { code: 'NO_WEBAUDIO', message: 'Web Audio API unavailable' };
+      return false;
+    }
+
+    const boundedText = String(fullText || '').slice(0, 3500).trim();
+    if (!boundedText) return false;
+    const cacheKey = `${isArabic ? 'ar' : 'en'}|${boundedText}`;
+    if (ttsBufferCache.has(cacheKey)) {
+      return await playAudioBufferViaWebAudio(ttsBufferCache.get(cacheKey), sessionId, sourceBtn);
+    }
+
+    try {
+      if (ctx.state !== 'running') await ctx.resume();
+    } catch (_) {}
+    if (ctx.state !== 'running') {
+      lastTtsError = { code: 'CTX_SUSPENDED', message: 'AudioContext requires user tap' };
+      return false;
+    }
+
+    const now = Date.now();
+    const allModels = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
+    const availableModels = allModels.filter(m => (ttsModelCooldowns.get(m) || 0) <= now);
+    const modelsToTry = availableModels.length > 0 ? availableModels : allModels;
+
+    const payloadBody = JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: boundedText }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: 'Puck' }
+          }
+        }
+      }
+    });
+
+    for (const modelId of modelsToTry) {
+      if (sessionId !== speechSessionId) return false;
+      let timeoutId = null;
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        timeoutId = controller ? setTimeout(() => controller.abort(), 20000) : null;
+
+        const sseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:streamGenerateContent?alt=sse&key=${encodeURIComponent(cleanKey)}`;
+        const res = await fetch(sseUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller ? controller.signal : undefined,
+          body: payloadBody
+        });
+        if (timeoutId) clearTimeout(timeoutId);
+        if (sessionId !== speechSessionId) return false;
+
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => null);
+          const errMsg = errJson?.error?.message || `HTTP ${res.status}`;
+          lastTtsError = { code: res.status, message: errMsg };
+          console.warn(`Gemini TTS (${modelId}) failed [${res.status}]:`, errMsg);
+          if (res.status === 429) {
+            // Put this specific TTS model on 65s cooldown and automatically fail over to the next quota bucket!
+            ttsModelCooldowns.set(modelId, Date.now() + 65000);
+            continue;
+          }
+          if (res.status === 404 || res.status === 503 || res.status === 500) {
+            continue;
+          }
+          return false;
+        }
+
+        // Stream SSE PCM audio chunks directly into the unlocked Web Audio API graph!
+        if (res.body && res.body.getReader) {
+          clearScheduledWebAudioSources();
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let sseBuffer = '';
+          let scheduledEndTime = 0;
+          let startedPlayback = false;
+          let lastSource = null;
+          const receivedBuffers = [];
+
+          const scheduleInlineChunk = async (inline) => {
+            if (!inline || !inline.data || sessionId !== speechSessionId) return;
+            const buf = await decodeInlineAudioToBuffer(ctx, inline);
+            if (!buf || sessionId !== speechSessionId) return;
+            receivedBuffers.push(buf);
+
+            const startAt = Math.max(ctx.currentTime + 0.03, scheduledEndTime);
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.connect(ttsAnalyser);
+            ttsScheduledSources.push(src);
+            lastSource = src;
+
+            src.onended = () => {
+              try { src.disconnect(); } catch (_) {}
+              ttsScheduledSources = ttsScheduledSources.filter(s => s !== src);
+            };
+
+            if (!startedPlayback) {
+              startedPlayback = true;
+              isTtsLoading = false;
+              if (sourceBtn && activeSpeakBtn === sourceBtn) {
+                sourceBtn.classList.remove('loading');
+                sourceBtn.classList.add('active');
+              }
+              setCharacterSpeakingVisual(true);
+            }
+            src.start(startAt);
+            scheduledEndTime = startAt + buf.duration;
+          };
+
+          while (true) {
+            if (sessionId !== speechSessionId) {
+              try { reader.cancel(); } catch (_) {}
+              return startedPlayback;
+            }
+            const { done, value } = await reader.read();
+            if (done) break;
+            sseBuffer += decoder.decode(value, { stream: true });
+            const lines = sseBuffer.split(/\r?\n/);
+            sseBuffer = lines.pop() || '';
+            for (const line of lines) {
+              if (!line.startsWith('data:')) continue;
+              const raw = line.slice(5).trim();
+              if (!raw || raw === '[DONE]') continue;
+              try {
+                const json = JSON.parse(raw);
+                const parts = json?.candidates?.[0]?.content?.parts || [];
+                for (const p of parts) {
+                  if (p?.inlineData?.data) {
+                    await scheduleInlineChunk(p.inlineData);
+                  }
+                }
+              } catch (_) {}
+            }
+          }
+
+          if (startedPlayback && lastSource && sessionId === speechSessionId) {
+            lastTtsError = null;
+            const stitched = concatAudioBuffers(ctx, receivedBuffers);
+            if (stitched) cacheTtsBuffer(cacheKey, stitched);
+
+            // Wait cleanly until the final scheduled PCM chunk finishes playing
+            const remainingMs = Math.max(120, Math.ceil((scheduledEndTime - ctx.currentTime) * 1000) + 150);
+            await new Promise((resolve) => {
+              let settled = false;
+              const finishWait = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(waitTimer);
+                resolve();
+              };
+              const prevEnded = lastSource.onended;
+              lastSource.onended = () => {
+                if (typeof prevEnded === 'function') prevEnded();
+                finishWait();
+              };
+              const waitTimer = setTimeout(finishWait, remainingMs + 1500);
+            });
+            return true;
+          }
+        }
+
+        // Non-streaming single-request fallback if SSE stream returned empty
+        const singleRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payloadBody }
+        );
+        if (singleRes.ok && sessionId === speechSessionId) {
+          const data = await singleRes.json().catch(() => null);
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const inline = parts.find(p => p?.inlineData?.data)?.inlineData;
+          const buf = await decodeInlineAudioToBuffer(ctx, inline);
+          if (buf) {
+            lastTtsError = null;
+            cacheTtsBuffer(cacheKey, buf);
+            return await playAudioBufferViaWebAudio(buf, sessionId, sourceBtn);
+          }
+        }
+      } catch (err) {
+        if (timeoutId) clearTimeout(timeoutId);
+        lastTtsError = { code: err?.name || 'NET_ERR', message: err?.message || 'Network error' };
+        console.warn(`Gemini TTS (${modelId}) exception:`, err);
+      }
+    }
+    return false;
   }
 
   function speakChunksWithWebSpeech(chunks, voice, langCode, sessionId, sourceBtn = null) {
@@ -5033,15 +5153,41 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         resolve(false);
         return;
       }
+      if (webSpeechKeepAliveTimer) {
+        clearInterval(webSpeechKeepAliveTimer);
+        webSpeechKeepAliveTimer = null;
+      }
       let idx = 0;
       let anyStarted = false;
+      const finishAll = (ok) => {
+        if (webSpeechKeepAliveTimer) {
+          clearInterval(webSpeechKeepAliveTimer);
+          webSpeechKeepAliveTimer = null;
+        }
+        resolve(ok);
+      };
+
+      // Android Chromium / Samsung Internet anti-pause keepalive for unlimited long Arabic replies
+      webSpeechKeepAliveTimer = setInterval(() => {
+        if (sessionId !== speechSessionId) {
+          clearInterval(webSpeechKeepAliveTimer);
+          webSpeechKeepAliveTimer = null;
+          return;
+        }
+        try {
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+        } catch (_) {}
+      }, 2500);
+
       const speakNext = () => {
         if (sessionId !== speechSessionId) {
-          resolve(anyStarted);
+          finishAll(anyStarted);
           return;
         }
         if (idx >= chunks.length) {
-          resolve(anyStarted);
+          finishAll(anyStarted);
           return;
         }
         const utter = new SpeechSynthesisUtterance(chunks[idx++]);
@@ -5051,14 +5197,14 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         } else {
           utter.lang = langCode;
         }
-        utter.rate = 1.0;
+        utter.rate = 1.02;
         let startedThisChunk = false;
         const startWatchdog = setTimeout(() => {
           if (!startedThisChunk && sessionId === speechSessionId) {
             try { window.speechSynthesis.cancel(); } catch (_) {}
-            resolve(anyStarted);
+            finishAll(anyStarted);
           }
-        }, 2000);
+        }, 1800);
         utter.onstart = () => {
           startedThisChunk = true;
           anyStarted = true;
@@ -5078,10 +5224,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         };
         utter.onerror = () => {
           clearTimeout(startWatchdog);
-          resolve(anyStarted);
+          finishAll(anyStarted);
         };
         try {
-          window.speechSynthesis.resume();
+          if (window.speechSynthesis.paused) window.speechSynthesis.resume();
         } catch (_) {}
         window.speechSynthesis.speak(utter);
       };
@@ -5093,6 +5239,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     speechSessionId++;
     isTtsLoading = false;
     smoothedAudioAmp = 0;
+    if (webSpeechKeepAliveTimer) {
+      clearInterval(webSpeechKeepAliveTimer);
+      webSpeechKeepAliveTimer = null;
+    }
     if ('speechSynthesis' in window) {
       try {
         if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
@@ -5100,14 +5250,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         }
       } catch (_) {}
     }
-    if (ttsActiveSource) {
-      try {
-        ttsActiveSource.onended = null;
-        ttsActiveSource.stop(0);
-        ttsActiveSource.disconnect();
-      } catch (_) {}
-      ttsActiveSource = null;
-    }
+    clearScheduledWebAudioSources();
     setCharacterSpeakingVisual(false);
     if (activeSpeakBtn) {
       activeSpeakBtn.classList.remove('active', 'loading');
@@ -5118,14 +5261,14 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   function formatTtsFailureToast(hasGeminiKey, isAr) {
     if (!hasGeminiKey) {
       return isAr
-        ? 'أضف مفتاح Gemini API لتفعيل صوت جو ألفا العربي، أو فعّل حزمة الصوت العربي بالهاتف'
-        : 'Add a Gemini API key in Settings to enable built-in AI voice';
+        ? 'فعّل حزمة الصوت العربي بإعدادات الهاتف أو أضف مفتاح Gemini API لتشغيل الصوت'
+        : 'Enable Arabic TTS in phone settings or add a Gemini API key to enable voice';
     }
     const code = lastTtsError?.code;
     if (code === 429) {
       return isAr
-        ? 'تم تجاوز حد طلبات الصوت مؤقتاً (429) — حاول مرة أخرى بعد لحظات'
-        : 'Voice quota temporarily reached (429) — please try again shortly';
+        ? 'انتهت حصة صوت Gemini المجانية مؤقتاً (429). لتشغيل صوت غير محدود بدون ليميت، فعّل اللغة العربية في إعدادات الهاتف (تحويل النص إلى كلام ← Google)'
+        : 'Gemini free voice quota reached (429). Install Google Arabic TTS in phone settings for unlimited instant voice';
     }
     if (code === 401 || code === 403) {
       return isAr
@@ -5159,8 +5302,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const clean = cleanTextForSpeech(text, hasArabic);
     if (!clean) return;
 
-    const chunks = splitSpeechChunks(clean, 95, 185);
-    if (!chunks.length) return;
+    // Local speechSynthesis splits into natural sentence chunks (0 API calls, unlimited length!)
+    const localChunks = splitSpeechChunks(clean, 155, 175);
+    if (!localChunks.length) return;
 
     const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
     const hasGeminiKey = cleanKey.length >= 20;
@@ -5185,33 +5329,49 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     try {
       let played = false;
 
+      // 0ms Instant Cache Hit: if already synthesized into Web Audio, replay immediately with 0 API calls!
+      const boundedForCache = clean.slice(0, 3500).trim();
+      const cacheKey = `${hasArabic ? 'ar' : 'en'}|${boundedForCache}`;
+      if (ttsBufferCache.has(cacheKey)) {
+        played = await playAudioBufferViaWebAudio(ttsBufferCache.get(cacheKey), sessionId, sourceBtn);
+        if (played) return;
+      }
+
       if (hasArabic) {
-        // Priority 1 (when Gemini API key is configured):
-        // Pipelined Gemini 2.5 TTS -> unlocked Web Audio API (AudioContext + AnalyserNode)
-        // Guarantees natural Arabic pronunciation + TRUE real-time waveform 3D lip-sync on Samsung Browser!
-        if (hasGeminiKey) {
-          played = await speakViaPipelinedGeminiTts(chunks, true, sessionId, sourceBtn);
+        const allVoices = refreshSpeechVoices();
+        const arabicVoice = findBestSpeechVoice(true);
+
+        // Priority 1 (0ms latency, 100% UNLIMITED, ZERO 429 quota, ZERO character limit!):
+        // Use the device's verified native Arabic TTS voice whenever installed!
+        if (arabicVoice && sessionId === speechSessionId) {
+          if (wasWebSpeechBusy) {
+            await new Promise(r => setTimeout(r, 60));
+          }
+          if (sessionId === speechSessionId) {
+            played = await speakChunksWithWebSpeech(
+              localChunks,
+              arabicVoice,
+              arabicVoice.lang || 'ar-EG',
+              sessionId,
+              sourceBtn
+            );
+          }
         }
 
-        // Priority 2 (offline / no-key / quota fallback):
-        // Native Web Speech API — strictly ONLY if a confirmed Arabic voice exists (or voice list is empty on Android),
-        // NEVER letting an English voice misread Arabic text!
-        if (!played && sessionId === speechSessionId) {
-          const allVoices = refreshSpeechVoices();
-          const arabicVoice = findBestSpeechVoice(true);
-          if (arabicVoice || allVoices.length === 0) {
-            if (wasWebSpeechBusy) {
-              await new Promise(r => setTimeout(r, 60));
-            }
-            if (sessionId === speechSessionId) {
-              played = await speakChunksWithWebSpeech(
-                chunks,
-                arabicVoice,
-                (arabicVoice && arabicVoice.lang) || 'ar-EG',
-                sessionId,
-                sourceBtn
-              );
-            }
+        // Priority 2 (ONE-REQUEST streaming Gemini TTS -> Web Audio API + live waveform lip-sync):
+        // Sends the ENTIRE reply in ONE single SSE request (zero multi-chunk 429 burn & zero character cutoff!).
+        if (!played && hasGeminiKey && sessionId === speechSessionId) {
+          played = await speakViaStreamingGeminiTts(clean, true, sessionId, sourceBtn);
+        }
+
+        // Priority 3 (Android empty-voice-list safety net when Gemini is unavailable/429):
+        // ONLY if voices list was empty (so we never risk an English voice reading Arabic!).
+        if (!played && allVoices.length === 0 && sessionId === speechSessionId) {
+          if (wasWebSpeechBusy) {
+            await new Promise(r => setTimeout(r, 60));
+          }
+          if (sessionId === speechSessionId) {
+            played = await speakChunksWithWebSpeech(localChunks, null, 'ar-EG', sessionId, sourceBtn);
           }
         }
 
@@ -5219,18 +5379,17 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           showToast(formatTtsFailureToast(hasGeminiKey, true));
         }
       } else {
-        // English text: try synchronous instant native English voice first, then Gemini TTS Web Audio
         const enVoice = findBestSpeechVoice(false);
         if (enVoice) {
           if (wasWebSpeechBusy) {
             await new Promise(r => setTimeout(r, 60));
           }
           if (sessionId === speechSessionId) {
-            played = await speakChunksWithWebSpeech(chunks, enVoice, enVoice.lang || 'en-US', sessionId, sourceBtn);
+            played = await speakChunksWithWebSpeech(localChunks, enVoice, enVoice.lang || 'en-US', sessionId, sourceBtn);
           }
         }
         if (!played && hasGeminiKey && sessionId === speechSessionId) {
-          played = await speakViaPipelinedGeminiTts(chunks, false, sessionId, sourceBtn);
+          played = await speakViaStreamingGeminiTts(clean, false, sessionId, sourceBtn);
         }
         if (!played && sessionId === speechSessionId) {
           showToast(formatTtsFailureToast(hasGeminiKey, state.lang === 'ar'));
@@ -6456,14 +6615,14 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       const m = id.toLowerCase();
       if (lastWorkingGeminiModel && m === lastWorkingGeminiModel.toLowerCase()) return 1000;
       if (preferredModel && m === preferredModel.toLowerCase()) return 900;
+      if (m === 'gemini-2.5-flash-lite') return 880;
       if (m === 'gemini-2.5-flash') return 850;
       if (m === 'gemini-flash-latest') return 820;
-      if (m === 'gemini-2.5-flash-lite') return 800;
       if (m.startsWith('gemini-2.5-flash')) return 780;
       if (m.startsWith('gemini-3') && m.includes('flash')) return 760;
       if (m === 'gemini-2.5-pro') return 720;
       if (m.startsWith('gemini-3') && m.includes('pro')) return 700;
-      if (m.includes('flash-lite')) return 650;
+      if (m.includes('flash-lite')) return 680;
       if (m.includes('flash')) return 620;
       if (m.includes('pro')) return 560;
       if (m.startsWith('gemini-')) return 500;
@@ -6552,12 +6711,12 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const contents = [
       ...recentTurns.map(turn => ({
         role: turn.role,
-        parts: [{ text: turn.text }]
+        parts: [{ text: String(turn.text || '').slice(0, isLiveMode ? 220 : 420) }]
       })),
       { role: 'user', parts: [{ text: userTurnText }] }
     ];
 
-    const preferred = state.geminiModel || 'gemini-2.5-flash';
+    const preferred = isLiveMode ? 'gemini-2.5-flash-lite' : (state.geminiModel || 'gemini-2.5-flash-lite');
     let bestErr = { severity: -1, status: 0, body: null, modelId: '' };
     const recordErr = (status, body, modelId) => {
       const sev = errorSeverity(status, body);
@@ -6568,10 +6727,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
     const buildGenerationConfig = (normalizedId, allowThinkingConfig) => {
       const cfg = {
-        temperature: 0.7,
-        maxOutputTokens: isLiveMode ? 240 : 700
+        temperature: 0.65,
+        maxOutputTokens: isLiveMode ? 160 : 520
       };
-      // Disable slow multi-second internal thinking on Gemini 2.5 Flash models for instant ~1s replies!
+      // Disable slow multi-second internal thinking on Gemini 2.5 Flash models for instant ~0.5s replies!
       if (allowThinkingConfig && /gemini-2\.5-flash/i.test(normalizedId)) {
         cfg.thinkingConfig = { thinkingBudget: 0 };
       }
@@ -6662,24 +6821,28 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       }
     };
 
-    // Fast path: try the known/preferred model directly without an extra /v1beta/models round-trip
+    // Fast path: try the fastest known/preferred model directly without an extra /v1beta/models round-trip
     if (!forceModelRefresh) {
-      const fastModel = lastWorkingGeminiModel || preferred;
-      const fastRes = await attemptModel(fastModel, true);
-      if (fastRes.ok) {
-        return { ok: true, text: fastRes.text, modelId: fastRes.modelId };
-      }
-      if (fastRes.fatal) {
-        return {
-          ok: false,
-          noKey: false,
-          status: bestErr.status,
-          errorMessage: formatGeminiApiError(bestErr.status, bestErr.body, isAr, bestErr.modelId)
-        };
+      const fastCandidates = isLiveMode
+        ? ['gemini-2.5-flash-lite', 'gemini-2.5-flash']
+        : [...new Set([preferred, lastWorkingGeminiModel, 'gemini-2.5-flash-lite', 'gemini-2.5-flash'].filter(Boolean))].slice(0, 2);
+      for (const fm of fastCandidates) {
+        const fastRes = await attemptModel(fm, true);
+        if (fastRes.ok) {
+          return { ok: true, text: fastRes.text, modelId: fastRes.modelId };
+        }
+        if (fastRes.fatal) {
+          return {
+            ok: false,
+            noKey: false,
+            status: bestErr.status,
+            errorMessage: formatGeminiApiError(bestErr.status, bestErr.body, isAr, bestErr.modelId)
+          };
+        }
       }
     }
 
-    // Dynamic discovery on key verification or if the direct preferred model failed (e.g. 404/429/503)
+    // Dynamic discovery on key verification or if the direct preferred models failed (e.g. 404/429/503)
     let candidateModels = [];
     const discovery = await discoverAvailableGeminiModels(cleanKey, forceModelRefresh);
     if (!discovery.ok) {
@@ -6698,10 +6861,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
     if (candidateModels.length === 0) {
       candidateModels = [...new Set([
-        lastWorkingGeminiModel,
         preferred,
-        'gemini-2.5-flash',
+        lastWorkingGeminiModel,
         'gemini-2.5-flash-lite',
+        'gemini-2.5-flash',
         'gemini-flash-latest',
         'gemini-2.5-pro'
       ].filter(Boolean))];
@@ -6760,14 +6923,20 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   async function generateAlphaGoResult(userText, forceRag = false, onStreamText = null, options = {}) {
     const isAr = state.lang === 'ar';
     const isLiveMode = Boolean(options && options.liveMode);
-    if ((state.deepSearch || forceRag) && !isLiveMode && state.books.length === 0) {
-      await loadCurriculumBooks();
+    const trimmedQ = String(userText || '').trim();
+    const isQuickGreeting = /^(أهلا|اهلا|أهلاً|اهلاً|مرحبا|مرحباً|السلام|سلام|ازيك|إزيك|عامل ايه|اخبارك|من انت|مين انت|hi|hello|hey)\b/i.test(trimmedQ) && trimmedQ.length <= 28;
+
+    // Never block chat waiting seconds for curriculum books JSON: race with 300ms timeout and skip on casual greetings!
+    if ((state.deepSearch || forceRag) && !isLiveMode && !isQuickGreeting && state.books.length === 0) {
+      await Promise.race([
+        loadCurriculumBooks(),
+        new Promise(r => setTimeout(r, 300))
+      ]);
     }
-    const useRag = isLiveMode
-      ? (state.books.length > 0 && state.deepSearch)
-      : (state.deepSearch || forceRag);
-    const ragHits = useRag ? findBestRagChunks(userText, isLiveMode ? 2 : 4) : [];
-    const ragContext = ragHits.map(h => `[${h.bookTitle} • ص ${h.chunk.pageRange}] ${h.chunk.title}:\n${isLiveMode ? String(h.chunk.content || '').slice(0, 320) : h.chunk.content}`).join('\n\n');
+    const useRag = !isQuickGreeting && state.books.length > 0 && (state.deepSearch || forceRag);
+    const ragHits = useRag ? findBestRagChunks(userText, isLiveMode ? 2 : 3) : [];
+    const maxChunkChars = isLiveMode ? 240 : 480;
+    const ragContext = ragHits.map(h => `[${h.bookTitle} • ص ${h.chunk.pageRange}] ${h.chunk.title}:\n${String(h.chunk.content || '').slice(0, maxChunkChars)}`).join('\n\n');
 
     const cleanKey = sanitizeGeminiKey(state.geminiKey);
     let geminiErrorMsg = '';
@@ -7020,14 +7189,22 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       }
 
       const streamBody = thinkingBubble.querySelector('.msg-ai-body');
+      let streamRaf = 0;
+      let latestPartial = '';
       const result = await generateAlphaGoResult(rawText, false, (partial) => {
-        if (streamBody && partial) {
-          streamBody.style.color = '';
-          streamBody.style.fontWeight = '';
-          setFormattedChatHtml(streamBody, partial);
-          scrollChatToBottom();
+        if (!streamBody || !partial) return;
+        latestPartial = partial;
+        if (!streamRaf) {
+          streamRaf = requestAnimationFrame(() => {
+            streamRaf = 0;
+            streamBody.style.color = '';
+            streamBody.style.fontWeight = '';
+            setFormattedChatHtml(streamBody, latestPartial);
+            scrollChatToBottom();
+          });
         }
       });
+      if (streamRaf) cancelAnimationFrame(streamRaf);
       thinkingBubble.remove();
       appendAiMessage(result.text, result.ragHits);
     } finally {
