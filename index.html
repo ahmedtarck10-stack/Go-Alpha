@@ -4586,9 +4586,16 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   let ttsGainNode = null;
   let ttsTimeDomainBuf = null;
   let ttsScheduledSources = [];
+  let activeFallbackHtmlAudio = null;
   let webAudioSilentPrimed = false;
   let smoothedAudioAmp = 0;
   let webSpeechKeepAliveTimer = null;
+  let streamElementsFetchBlocked = false;
+  let streamElementsCooldownUntil = 0;
+  let vitsModulePromise = null;
+  let vitsModelReady = false;
+  let vitsModelDownloadPromise = null;
+  const VITS_ARABIC_VOICE_ID = 'ar_JO-kareem-medium';
   const ttsBufferCache = new Map();
   const ttsModelCooldowns = new Map();
   const TTS_BUFFER_CACHE_MAX = 36;
@@ -4829,6 +4836,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     return (
       isTtsLoading ||
       ttsScheduledSources.length > 0 ||
+      Boolean(activeFallbackHtmlAudio) ||
       explorerAura.classList.contains('speaking') ||
       (('speechSynthesis' in window) && (window.speechSynthesis.speaking || window.speechSynthesis.pending))
     );
@@ -5147,6 +5155,258 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     return false;
   }
 
+  // Free, unlimited, keyless Amazon Polly Arabic ("Zeina") via StreamElements -> Web Audio API (with <audio> CORS fallback)
+  function playDirectAudioUrlChunk(url, sessionId, sourceBtn = null) {
+    return new Promise((resolve) => {
+      if (sessionId !== speechSessionId) {
+        resolve(false);
+        return;
+      }
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.volume = 1.0;
+      try {
+        audio.playsInline = true;
+        audio.setAttribute('playsinline', '');
+        audio.referrerPolicy = 'no-referrer';
+      } catch (_) {}
+      activeFallbackHtmlAudio = audio;
+
+      let settled = false;
+      let started = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(watchdog);
+        audio.onplaying = null;
+        audio.onended = null;
+        audio.onerror = null;
+        if (activeFallbackHtmlAudio === audio) activeFallbackHtmlAudio = null;
+        resolve(ok);
+      };
+
+      const watchdog = setTimeout(() => {
+        if (!started) {
+          try { audio.pause(); } catch (_) {}
+          done(false);
+        }
+      }, 4800);
+
+      audio.onplaying = () => {
+        if (sessionId !== speechSessionId) {
+          try { audio.pause(); } catch (_) {}
+          done(false);
+          return;
+        }
+        started = true;
+        clearTimeout(watchdog);
+        isTtsLoading = false;
+        if (sourceBtn && activeSpeakBtn === sourceBtn) {
+          sourceBtn.classList.remove('loading');
+          sourceBtn.classList.add('active');
+        }
+        setCharacterSpeakingVisual(true);
+      };
+      audio.onended = () => done(true);
+      audio.onerror = () => done(false);
+
+      audio.src = url;
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => done(false));
+      }
+    });
+  }
+
+  async function fetchPollyChunkBuffer(chunkText, voiceName, sessionId) {
+    if (streamElementsFetchBlocked || sessionId !== speechSessionId) return null;
+    const ctx = ensureTtsAudioContext();
+    if (!ctx) return null;
+    const url = `https://api.streamelements.com/kappa/v2/speech?voice=${encodeURIComponent(voiceName)}&text=${encodeURIComponent(chunkText)}`;
+    let timeoutId = null;
+    try {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      timeoutId = controller ? setTimeout(() => controller.abort(), 7000) : null;
+      const res = await fetch(url, {
+        method: 'GET',
+        mode: 'cors',
+        referrerPolicy: 'no-referrer',
+        signal: controller ? controller.signal : undefined
+      });
+      if (timeoutId) clearTimeout(timeoutId);
+      if (sessionId !== speechSessionId) return null;
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403 || res.status === 429) {
+          streamElementsCooldownUntil = Date.now() + 90000;
+        }
+        return null;
+      }
+      const ctype = String(res.headers.get('content-type') || '').toLowerCase();
+      if (ctype && !ctype.includes('audio') && !ctype.includes('octet-stream')) {
+        return null;
+      }
+      const arrBuf = await res.arrayBuffer();
+      if (!arrBuf || arrBuf.byteLength < 256 || sessionId !== speechSessionId) return null;
+      return await ctx.decodeAudioData(arrBuf.slice(0));
+    } catch (err) {
+      if (timeoutId) clearTimeout(timeoutId);
+      if (err && err.name === 'TypeError') {
+        // Likely browser CORS block on fetch — remember and try direct <audio> element instead
+        streamElementsFetchBlocked = true;
+      }
+      return null;
+    }
+  }
+
+  async function speakViaFreePollyArabic(cleanText, isArabic, sessionId, sourceBtn = null) {
+    if (Date.now() < streamElementsCooldownUntil) return false;
+    const voiceName = isArabic ? 'Zeina' : 'Brian';
+    const chunks = splitSpeechChunks(cleanText, 135, 220);
+    if (!chunks.length) return false;
+
+    const ctx = ensureTtsAudioContext();
+    const fullCacheKey = `${isArabic ? 'ar' : 'en'}|${cleanText.slice(0, 3500).trim()}`;
+
+    // Mode A: CORS fetch -> unlocked Web Audio API (AnalyserNode real-time 3D lip-sync + pipelined zero-gap!)
+    if (!streamElementsFetchBlocked && ctx) {
+      let anyPlayed = false;
+      const decodedChunks = [];
+      let nextBufPromise = fetchPollyChunkBuffer(chunks[0], voiceName, sessionId);
+
+      for (let i = 0; i < chunks.length; i++) {
+        if (sessionId !== speechSessionId) return anyPlayed;
+        const buf = await nextBufPromise;
+        if (!buf || sessionId !== speechSessionId) {
+          if (anyPlayed) return true;
+          break;
+        }
+        decodedChunks.push(buf);
+        nextBufPromise = (i + 1 < chunks.length) ? fetchPollyChunkBuffer(chunks[i + 1], voiceName, sessionId) : null;
+        const ok = await playAudioBufferViaWebAudio(buf, sessionId, sourceBtn);
+        if (!ok) return anyPlayed;
+        anyPlayed = true;
+      }
+
+      if (anyPlayed) {
+        if (decodedChunks.length === chunks.length) {
+          const stitched = concatAudioBuffers(ctx, decodedChunks);
+          if (stitched) cacheTtsBuffer(fullCacheKey, stitched);
+        }
+        return true;
+      }
+    }
+
+    // Mode B: Direct <audio> fallback (bypasses CORS preflight when server omits ACAO header)
+    if (Date.now() >= streamElementsCooldownUntil && sessionId === speechSessionId) {
+      let anyPlayed = false;
+      for (const ch of chunks) {
+        if (sessionId !== speechSessionId) return anyPlayed;
+        const url = `https://api.streamelements.com/kappa/v2/speech?voice=${encodeURIComponent(voiceName)}&text=${encodeURIComponent(ch)}`;
+        const ok = await playDirectAudioUrlChunk(url, sessionId, sourceBtn);
+        if (!ok) {
+          if (!anyPlayed) streamElementsCooldownUntil = Date.now() + 90000;
+          return anyPlayed;
+        }
+        anyPlayed = true;
+      }
+      return anyPlayed;
+    }
+
+    return false;
+  }
+
+  // 100% On-Device Neural Arabic Voice (Piper ar_JO-kareem-medium via @diffusionstudio/vits-web WASM/ONNX)
+  // Zero API key, zero 429 quota, unlimited text, permanently cached in OPFS, drives real-time 3D lip-sync!
+  async function loadVitsNeuralArabicEngine(sessionId) {
+    if (!vitsModulePromise) {
+      vitsModulePromise = import('https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web/+esm').catch((err) => {
+        vitsModulePromise = null;
+        throw err;
+      });
+    }
+    const vits = await vitsModulePromise;
+    if (vitsModelReady) return vits;
+
+    try {
+      const storedList = typeof vits.stored === 'function' ? await vits.stored() : [];
+      if (Array.isArray(storedList) && storedList.includes(VITS_ARABIC_VOICE_ID)) {
+        vitsModelReady = true;
+        return vits;
+      }
+    } catch (_) {}
+
+    if (!vitsModelDownloadPromise) {
+      let lastPctShown = -10;
+      showToast('جاري تجهيز الصوت العربي المدمج بدون ليميت لأول مرة...');
+      vitsModelDownloadPromise = vits.download(VITS_ARABIC_VOICE_ID, (progress) => {
+        if (progress && progress.total > 0) {
+          const pct = Math.min(99, Math.round((progress.loaded / progress.total) * 100));
+          if (pct - lastPctShown >= 15) {
+            lastPctShown = pct;
+            showToast(`جاري تحميل الصوت العربي المدمج (مرة واحدة فقط)... ${pct}%`);
+          }
+        }
+      }).then(() => {
+        vitsModelReady = true;
+        showToast('تم تفعيل الصوت العربي المدمج بنجاح! 🔊');
+        return vits;
+      }).catch((err) => {
+        vitsModelDownloadPromise = null;
+        throw err;
+      });
+    }
+
+    await vitsModelDownloadPromise;
+    if (sessionId !== speechSessionId) return null;
+    return vits;
+  }
+
+  async function speakViaOnDeviceNeuralArabic(cleanText, sessionId, sourceBtn = null) {
+    const ctx = ensureTtsAudioContext();
+    if (!ctx || !ttsAnalyser) return false;
+    const chunks = splitSpeechChunks(cleanText, 120, 150);
+    if (!chunks.length) return false;
+
+    try {
+      const vits = await loadVitsNeuralArabicEngine(sessionId);
+      if (!vits || sessionId !== speechSessionId) return false;
+
+      const synthesizeChunk = async (txt) => {
+        if (sessionId !== speechSessionId) return null;
+        const wavBlob = await vits.predict({ text: txt, voiceId: VITS_ARABIC_VOICE_ID });
+        if (!wavBlob || sessionId !== speechSessionId) return null;
+        const arrBuf = await wavBlob.arrayBuffer();
+        if (!arrBuf || sessionId !== speechSessionId) return null;
+        return await ctx.decodeAudioData(arrBuf.slice(0));
+      };
+
+      let anyPlayed = false;
+      const decodedChunks = [];
+      let nextBufPromise = synthesizeChunk(chunks[0]);
+
+      for (let i = 0; i < chunks.length; i++) {
+        if (sessionId !== speechSessionId) return anyPlayed;
+        const buf = await nextBufPromise;
+        if (!buf || sessionId !== speechSessionId) return anyPlayed;
+        decodedChunks.push(buf);
+        nextBufPromise = (i + 1 < chunks.length) ? synthesizeChunk(chunks[i + 1]) : null;
+        const ok = await playAudioBufferViaWebAudio(buf, sessionId, sourceBtn);
+        if (!ok) return anyPlayed;
+        anyPlayed = true;
+      }
+
+      if (anyPlayed && decodedChunks.length === chunks.length) {
+        const stitched = concatAudioBuffers(ctx, decodedChunks);
+        const fullCacheKey = `ar|${cleanText.slice(0, 3500).trim()}`;
+        if (stitched) cacheTtsBuffer(fullCacheKey, stitched);
+      }
+      return anyPlayed;
+    } catch (err) {
+      console.warn('On-device neural Arabic TTS failed:', err);
+      return false;
+    }
+  }
+
   function speakChunksWithWebSpeech(chunks, voice, langCode, sessionId, sourceBtn = null) {
     return new Promise((resolve) => {
       if (!('speechSynthesis' in window) || !chunks.length) {
@@ -5250,6 +5510,15 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         }
       } catch (_) {}
     }
+    if (activeFallbackHtmlAudio) {
+      try {
+        activeFallbackHtmlAudio.onplaying = null;
+        activeFallbackHtmlAudio.onended = null;
+        activeFallbackHtmlAudio.onerror = null;
+        activeFallbackHtmlAudio.pause();
+      } catch (_) {}
+      activeFallbackHtmlAudio = null;
+    }
     clearScheduledWebAudioSources();
     setCharacterSpeakingVisual(false);
     if (activeSpeakBtn) {
@@ -5259,26 +5528,20 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   }
 
   function formatTtsFailureToast(hasGeminiKey, isAr) {
-    if (!hasGeminiKey) {
-      return isAr
-        ? 'فعّل حزمة الصوت العربي بإعدادات الهاتف أو أضف مفتاح Gemini API لتشغيل الصوت'
-        : 'Enable Arabic TTS in phone settings or add a Gemini API key to enable voice';
-    }
-    const code = lastTtsError?.code;
-    if (code === 429) {
-      return isAr
-        ? 'انتهت حصة صوت Gemini المجانية مؤقتاً (429). لتشغيل صوت غير محدود بدون ليميت، فعّل اللغة العربية في إعدادات الهاتف (تحويل النص إلى كلام ← Google)'
-        : 'Gemini free voice quota reached (429). Install Google Arabic TTS in phone settings for unlimited instant voice';
-    }
-    if (code === 401 || code === 403) {
-      return isAr
-        ? 'مفتاح Gemini API لا يملك صلاحية نموذج الصوت — تحقق من المفتاح في الإعدادات'
-        : 'Gemini API key lacks TTS permission — check your key in Settings';
-    }
-    if (code === 'CTX_SUSPENDED') {
+    if (lastTtsError?.code === 'CTX_SUSPENDED') {
       return isAr
         ? 'اضغط زر السماعة لتشغيل الصوت وتأكد من رفع صوت الجهاز'
         : 'Tap the speaker button to enable audio and check device volume';
+    }
+    if (lastTtsError?.code === 401 || lastTtsError?.code === 403) {
+      return isAr
+        ? 'مفتاح Gemini API لا يملك صلاحية الصوت — جاري استخدام محرك الصوت البديل أو تحقق من اتصالك بالإنترنت'
+        : 'Gemini API key lacks TTS permission — check connection for backup voice';
+    }
+    if (!hasGeminiKey) {
+      return isAr
+        ? 'تعذر تشغيل الصوت حالياً — تأكد من الاتصال بالإنترنت ورفع صوت الجهاز واضغط زر السماعة مجدداً'
+        : 'Could not play audio — check connection & device volume, then tap speaker again';
     }
     return isAr
       ? 'تعذر تشغيل الصوت حالياً — تأكد من الاتصال بالإنترنت ورفع الصوت واضغط السماعة مجدداً'
@@ -5302,7 +5565,6 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const clean = cleanTextForSpeech(text, hasArabic);
     if (!clean) return;
 
-    // Local speechSynthesis splits into natural sentence chunks (0 API calls, unlimited length!)
     const localChunks = splitSpeechChunks(clean, 155, 175);
     if (!localChunks.length) return;
 
@@ -5329,7 +5591,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     try {
       let played = false;
 
-      // 0ms Instant Cache Hit: if already synthesized into Web Audio, replay immediately with 0 API calls!
+      // Layer 0 (0ms Instant Cache Hit): replay previously synthesized Web Audio with 0 API calls + live lip-sync!
       const boundedForCache = clean.slice(0, 3500).trim();
       const cacheKey = `${hasArabic ? 'ar' : 'en'}|${boundedForCache}`;
       if (ttsBufferCache.has(cacheKey)) {
@@ -5341,8 +5603,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         const allVoices = refreshSpeechVoices();
         const arabicVoice = findBestSpeechVoice(true);
 
-        // Priority 1 (0ms latency, 100% UNLIMITED, ZERO 429 quota, ZERO character limit!):
-        // Use the device's verified native Arabic TTS voice whenever installed!
+        // Layer 1 (0ms latency, 100% UNLIMITED, ZERO quota): Verified native device Arabic TTS voice
         if (arabicVoice && sessionId === speechSessionId) {
           if (wasWebSpeechBusy) {
             await new Promise(r => setTimeout(r, 60));
@@ -5358,14 +5619,32 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           }
         }
 
-        // Priority 2 (ONE-REQUEST streaming Gemini TTS -> Web Audio API + live waveform lip-sync):
-        // Sends the ENTIRE reply in ONE single SSE request (zero multi-chunk 429 burn & zero character cutoff!).
-        if (!played && hasGeminiKey && sessionId === speechSessionId) {
-          played = await speakViaStreamingGeminiTts(clean, true, sessionId, sourceBtn);
+        // Layer 2 (Fast ~0.4s, FREE, UNLIMITED, NO Gemini 429): Amazon Polly Arabic ("Zeina") via Web Audio / Audio
+        if (!played && sessionId === speechSessionId) {
+          played = await speakViaFreePollyArabic(clean, true, sessionId, sourceBtn);
         }
 
-        // Priority 3 (Android empty-voice-list safety net when Gemini is unavailable/429):
-        // ONLY if voices list was empty (so we never risk an English voice reading Arabic!).
+        // Layer 3 (On-Device Neural Arabic AI Voice if already cached in OPFS — 0ms download, ZERO 429!):
+        if (!played && vitsModelReady && sessionId === speechSessionId) {
+          played = await speakViaOnDeviceNeuralArabic(clean, sessionId, sourceBtn);
+        }
+
+        // Layer 4 (Single-request streaming Gemini TTS — only if not in 429 cooldown):
+        if (!played && hasGeminiKey && sessionId === speechSessionId) {
+          const now = Date.now();
+          const anyGeminiTtsAvailable = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts']
+            .some(m => (ttsModelCooldowns.get(m) || 0) <= now);
+          if (anyGeminiTtsAvailable) {
+            played = await speakViaStreamingGeminiTts(clean, true, sessionId, sourceBtn);
+          }
+        }
+
+        // Layer 5 (Unstoppable On-Device Neural Arabic WASM Voice — downloads ONCE into OPFS, ZERO 429 FOREVER!):
+        if (!played && !vitsModelReady && sessionId === speechSessionId) {
+          played = await speakViaOnDeviceNeuralArabic(clean, sessionId, sourceBtn);
+        }
+
+        // Layer 6 (Android empty-voice-list safety net — NEVER allows English voice to read Arabic):
         if (!played && allVoices.length === 0 && sessionId === speechSessionId) {
           if (wasWebSpeechBusy) {
             await new Promise(r => setTimeout(r, 60));
@@ -5387,6 +5666,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           if (sessionId === speechSessionId) {
             played = await speakChunksWithWebSpeech(localChunks, enVoice, enVoice.lang || 'en-US', sessionId, sourceBtn);
           }
+        }
+        if (!played && sessionId === speechSessionId) {
+          played = await speakViaFreePollyArabic(clean, false, sessionId, sourceBtn);
         }
         if (!played && hasGeminiKey && sessionId === speechSessionId) {
           played = await speakViaStreamingGeminiTts(clean, false, sessionId, sourceBtn);
