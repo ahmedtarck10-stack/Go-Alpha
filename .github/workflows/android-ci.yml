@@ -202,15 +202,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # =========================================================================
-  # JOB 2: STANDALONE WEBSITE (index.html + web-assets/) BUILD & PAGES CD
+  # JOB 2A: STANDALONE WEBSITE (index.html + web-assets/) BUILD & UPLOAD
   # =========================================================================
-  web-index-cd:
-    name: Build & Deploy Standalone Website (index.html)
+  web-index-build:
+    name: Build Standalone Website (index.html)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout repository
@@ -248,9 +245,28 @@ jobs:
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages
           path: _site
 
+  # =========================================================================
+  # JOB 2B: DEPLOY STANDALONE WEBSITE TO GITHUB PAGES (CD)
+  # =========================================================================
+  web-index-deploy:
+    name: Deploy Standalone Website to GitHub Pages
+    needs: web-index-build
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy index.html to GitHub Pages (CD)
         id: deployment
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch')
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages
