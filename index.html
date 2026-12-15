@@ -1321,8 +1321,20 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
   color: var(--text-secondary);
 }
 
+.msg-icon-btn.loading {
+  background: rgba(255, 209, 138, 0.22);
+  border-color: var(--gold-primary);
+  color: var(--gold-light);
+  animation: ttsBtnPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes ttsBtnPulse {
+  0%, 100% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(1.08); opacity: 0.62; }
+}
+
 .msg-icon-btn.active {
-  background: rgba(56, 189, 248, 0.2);
+  background: rgba(56, 189, 248, 0.22);
   border-color: var(--cyan-accent);
   color: var(--cyan-accent);
 }
@@ -2251,13 +2263,17 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
   top: 76px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(44, 21, 73, 0.95);
+  width: max-content;
+  max-width: min(92vw, 440px);
+  background: rgba(44, 21, 73, 0.96);
   color: #ffe3b0;
   border: 1px solid rgba(255, 209, 138, 0.55);
-  padding: 7px 18px;
-  border-radius: 99px;
+  padding: 9px 16px;
+  border-radius: 18px;
   font-size: 12.5px;
   font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
   opacity: 0;
   pointer-events: none;
@@ -2265,8 +2281,10 @@ html[dir="rtl"] .drawer-overlay.open .drawer-panel {
   z-index: 80;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .toast-pill.show {
@@ -4552,13 +4570,92 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   }
 
   /* ---------------------------------------------------------
-     AUDIO & SPEECH HELPERS (CLEAN ALPHA GO VOICE, NO HIRO CLIPS)
+     AUDIO & SPEECH ENGINE (PERSISTENT WEB AUDIO API + LIVE LIP-SYNC)
      --------------------------------------------------------- */
   let activeSpeakBtn = null;
-  let activeTtsAudio = null;
-  let activeTtsBlobUrl = null;
   let speechSessionId = 0;
   let cachedSpeechVoices = [];
+  let isTtsLoading = false;
+  let lastTtsError = null;
+
+  // Persistent Web Audio API graph: AudioBufferSourceNode -> AnalyserNode -> GainNode -> destination
+  // Staying on a single unlocked AudioContext eliminates Samsung Browser / Chrome / iOS NotAllowedError & ORB blocks.
+  let ttsAudioCtx = null;
+  let ttsAnalyser = null;
+  let ttsGainNode = null;
+  let ttsTimeDomainBuf = null;
+  let ttsActiveSource = null;
+  let webAudioSilentPrimed = false;
+  let smoothedAudioAmp = 0;
+  const ttsBufferCache = new Map();
+  const TTS_BUFFER_CACHE_MAX = 32;
+
+  function ensureTtsAudioContext() {
+    if (ttsAudioCtx) return ttsAudioCtx;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+      ttsAudioCtx = new AudioCtx();
+      ttsAnalyser = ttsAudioCtx.createAnalyser();
+      ttsAnalyser.fftSize = 256;
+      ttsAnalyser.smoothingTimeConstant = 0.62;
+      ttsTimeDomainBuf = new Uint8Array(ttsAnalyser.fftSize);
+      ttsGainNode = ttsAudioCtx.createGain();
+      ttsGainNode.gain.value = 1.0;
+      ttsAnalyser.connect(ttsGainNode);
+      ttsGainNode.connect(ttsAudioCtx.destination);
+      return ttsAudioCtx;
+    } catch (err) {
+      console.warn('Web Audio API init failed:', err);
+      return null;
+    }
+  }
+
+  function unlockMobileAudio() {
+    const ctx = ensureTtsAudioContext();
+    if (!ctx) return;
+    try {
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+        const p = ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+      if (!webAudioSilentPrimed) {
+        const silentBuf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(ctx.destination);
+        src.start(0);
+        webAudioSilentPrimed = true;
+      }
+    } catch (_) {}
+  }
+  window.addEventListener('pointerdown', unlockMobileAudio, { passive: true });
+  window.addEventListener('touchstart', unlockMobileAudio, { passive: true });
+  window.addEventListener('click', unlockMobileAudio, { passive: true });
+
+  // Returns real-time smoothed RMS amplitude (0..1) when Web Audio is playing, or -1 when using Web Speech API
+  function getLiveAudioAmplitude() {
+    if (!ttsActiveSource || !ttsAnalyser || !ttsTimeDomainBuf) {
+      smoothedAudioAmp *= 0.72;
+      return -1;
+    }
+    try {
+      ttsAnalyser.getByteTimeDomainData(ttsTimeDomainBuf);
+      let sumSq = 0;
+      for (let i = 0; i < ttsTimeDomainBuf.length; i++) {
+        const centered = (ttsTimeDomainBuf[i] - 128) / 128;
+        sumSq += centered * centered;
+      }
+      const rms = Math.sqrt(sumSq / ttsTimeDomainBuf.length);
+      // Normalize natural speech RMS (~0.02..0.28) into crisp 0..1 lip-sync energy
+      const target = Math.max(0, Math.min(1, (rms - 0.014) * 4.6));
+      const lerp = target > smoothedAudioAmp ? 0.48 : 0.24;
+      smoothedAudioAmp += (target - smoothedAudioAmp) * lerp;
+      return smoothedAudioAmp;
+    } catch (_) {
+      return -1;
+    }
+  }
 
   function refreshSpeechVoices() {
     if (!('speechSynthesis' in window)) return [];
@@ -4578,27 +4675,6 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     } catch (_) {}
   }
 
-  function waitForSpeechVoices(timeoutMs = 280) {
-    const existing = refreshSpeechVoices();
-    if (existing.length > 0 || !('speechSynthesis' in window)) {
-      return Promise.resolve(existing);
-    }
-    return new Promise((resolve) => {
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        resolve(refreshSpeechVoices());
-      };
-      const prevHandler = window.speechSynthesis.onvoiceschanged;
-      window.speechSynthesis.onvoiceschanged = () => {
-        if (typeof prevHandler === 'function') prevHandler();
-        finish();
-      };
-      setTimeout(finish, timeoutMs);
-    });
-  }
-
   function findBestSpeechVoice(wantsArabic) {
     const voices = refreshSpeechVoices();
     if (!voices.length) return null;
@@ -4611,6 +4687,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
           lang === 'ar' ||
           lang.startsWith('ar-') ||
           lang.startsWith('ar_') ||
+          lang === 'ara' ||
+          lang === 'arb' ||
           name.includes('arabic') ||
           name.includes('العربية') ||
           /\b(maged|tarik|hoda|naayf|salma|shakir|laila|zeina|amira)\b/.test(name)
@@ -4640,7 +4718,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   function cleanTextForSpeech(text, hasArabic) {
     let clean = String(text || '')
       .replace(/https?:\/\/\S+/g, ' ')
-      .replace(/[*_`#~📚📖⚠️✅⏳✨🎯🏆🎬💬📞🔊🔇]/g, ' ')
+      .replace(/[*_`#~📚📖⚠️✅⏳✨🎯🏆🎬💬📞🔊🔇•▪▸]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (hasArabic) {
@@ -4651,35 +4729,56 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     return clean;
   }
 
-  function splitSpeechChunks(text, maxLen = 160) {
+  function splitSpeechChunks(text, firstMaxLen = 95, nextMaxLen = 185) {
     const clean = String(text || '').trim();
     if (!clean) return [];
     const rawParts = clean.split(/(?<=[.!?؟؛\n])\s+/);
     const chunks = [];
     let current = '';
 
+    const getLimit = () => (chunks.length === 0 ? firstMaxLen : nextMaxLen);
+
     const pushChunk = (str) => {
       const t = str.trim();
       if (!t) return;
-      if (t.length <= maxLen) {
+      const limit = getLimit();
+      if (t.length <= limit) {
         chunks.push(t);
         return;
       }
-      const words = t.split(/\s+/);
+      // Prefer splitting on Arabic/English commas before falling back to word boundaries
+      const subParts = t.split(/(?<=[،,:;])\s+/);
       let piece = '';
-      for (const w of words) {
-        if ((piece + ' ' + w).trim().length > maxLen && piece) {
+      for (const sp of subParts) {
+        const curLimit = getLimit();
+        if (sp.length > curLimit) {
+          if (piece) {
+            chunks.push(piece.trim());
+            piece = '';
+          }
+          const words = sp.split(/\s+/);
+          for (const w of words) {
+            const wLimit = getLimit();
+            if ((piece + ' ' + w).trim().length > wLimit && piece) {
+              chunks.push(piece.trim());
+              piece = w;
+            } else {
+              piece = (piece + ' ' + w).trim();
+            }
+          }
+        } else if ((piece + ' ' + sp).trim().length > curLimit && piece) {
           chunks.push(piece.trim());
-          piece = w;
+          piece = sp;
         } else {
-          piece = (piece + ' ' + w).trim();
+          piece = (piece + ' ' + sp).trim();
         }
       }
       if (piece) chunks.push(piece.trim());
     };
 
     for (const part of rawParts) {
-      if ((current + ' ' + part).trim().length <= maxLen) {
+      const limit = getLimit();
+      if ((current + ' ' + part).trim().length <= limit) {
         current = (current + ' ' + part).trim();
       } else {
         if (current) pushChunk(current);
@@ -4690,198 +4789,245 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     return chunks;
   }
 
-  function pcmBase64ToWavUrl(base64Pcm, sampleRate = 24000) {
+  function pcmBase64ToAudioBuffer(ctx, base64Pcm, sampleRate = 24000) {
     const bin = atob(base64Pcm);
-    const pcmLen = bin.length;
-    const buffer = new ArrayBuffer(44 + pcmLen);
-    const view = new DataView(buffer);
-    const writeStr = (offset, s) => {
-      for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
-    };
-    writeStr(0, 'RIFF');
-    view.setUint32(4, 36 + pcmLen, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true); // PCM
-    view.setUint16(22, 1, true); // Mono
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
-    writeStr(36, 'data');
-    view.setUint32(40, pcmLen, true);
-    const bytes = new Uint8Array(buffer, 44);
-    for (let i = 0; i < pcmLen; i++) bytes[i] = bin.charCodeAt(i);
-    return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
-  }
-
-  // Single reusable Audio element unlocked synchronously on user gesture (prevents mobile NotAllowedError silence!)
-  const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-  const sharedTtsAudio = new Audio();
-  sharedTtsAudio.preload = 'auto';
-  try {
-    sharedTtsAudio.playsInline = true;
-    sharedTtsAudio.setAttribute('playsinline', '');
-  } catch (_) {}
-  let mobileAudioUnlocked = false;
-
-  function unlockMobileAudio() {
-    if (mobileAudioUnlocked) return;
-    try {
-      sharedTtsAudio.muted = true;
-      sharedTtsAudio.src = SILENT_WAV_DATA_URI;
-      const p = sharedTtsAudio.play();
-      if (p && typeof p.then === 'function') {
-        p.then(() => {
-          sharedTtsAudio.pause();
-          sharedTtsAudio.muted = false;
-          mobileAudioUnlocked = true;
-        }).catch(() => {
-          sharedTtsAudio.muted = false;
-        });
-      } else {
-        sharedTtsAudio.muted = false;
-        mobileAudioUnlocked = true;
-      }
-    } catch (_) {
-      sharedTtsAudio.muted = false;
+    const byteLen = bin.length - (bin.length % 2);
+    const sampleCount = byteLen / 2;
+    if (sampleCount <= 0) return null;
+    const audioBuffer = ctx.createBuffer(1, sampleCount, sampleRate);
+    const channelData = audioBuffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      const lo = bin.charCodeAt(i * 2);
+      const hi = bin.charCodeAt(i * 2 + 1);
+      let sample = (hi << 8) | lo;
+      if (sample >= 0x8000) sample -= 0x10000;
+      channelData[i] = sample / 32768;
     }
+    return audioBuffer;
   }
-  window.addEventListener('pointerdown', unlockMobileAudio, { once: true, passive: true });
-  window.addEventListener('touchstart', unlockMobileAudio, { once: true, passive: true });
 
   function setCharacterSpeakingVisual(active) {
     explorerAura.classList.toggle('speaking', !!active);
     const liveEq = document.getElementById('liveEq7');
     if (liveEq) {
       liveEq.classList.toggle('animating', !!active && state.isVoiceCallActive);
+      if (!active) {
+        liveEq.querySelectorAll('span').forEach(bar => {
+          bar.style.height = '';
+        });
+      }
     }
   }
 
-  function playAudioUrlSequential(url, sessionId) {
+  function isAudioPlayingOrLoading() {
+    return (
+      isTtsLoading ||
+      Boolean(ttsActiveSource) ||
+      explorerAura.classList.contains('speaking') ||
+      (('speechSynthesis' in window) && (window.speechSynthesis.speaking || window.speechSynthesis.pending))
+    );
+  }
+
+  function cacheTtsBuffer(key, buffer) {
+    if (!key || !buffer) return;
+    if (ttsBufferCache.has(key)) ttsBufferCache.delete(key);
+    ttsBufferCache.set(key, buffer);
+    if (ttsBufferCache.size > TTS_BUFFER_CACHE_MAX) {
+      const oldestKey = ttsBufferCache.keys().next().value;
+      ttsBufferCache.delete(oldestKey);
+    }
+  }
+
+  async function fetchGeminiTtsBuffer(chunkText, isArabic, sessionId) {
+    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
+    if (cleanKey.length < 20) {
+      lastTtsError = { code: 'NO_KEY', message: 'No Gemini API key configured' };
+      return null;
+    }
+    const ctx = ensureTtsAudioContext();
+    if (!ctx) {
+      lastTtsError = { code: 'NO_WEBAUDIO', message: 'Web Audio API unavailable' };
+      return null;
+    }
+
+    const cacheKey = `${isArabic ? 'ar' : 'en'}|${chunkText}`;
+    if (ttsBufferCache.has(cacheKey)) {
+      return ttsBufferCache.get(cacheKey);
+    }
+
+    const ttsModels = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
+    for (let m = 0; m < ttsModels.length; m++) {
+      if (sessionId !== speechSessionId) return null;
+      const modelId = ttsModels[m];
+      let timeoutId = null;
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller ? controller.signal : undefined,
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: chunkText }] }],
+              generationConfig: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: 'Puck' }
+                  }
+                }
+              }
+            })
+          }
+        );
+        if (timeoutId) clearTimeout(timeoutId);
+        if (sessionId !== speechSessionId) return null;
+
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => null);
+          const errMsg = errJson?.error?.message || `HTTP ${res.status}`;
+          lastTtsError = { code: res.status, message: errMsg };
+          console.warn(`Gemini TTS (${modelId}) failed [${res.status}]:`, errMsg);
+          if (res.status === 404 || res.status === 503 || res.status === 500) {
+            continue;
+          }
+          return null;
+        }
+
+        const data = await res.json().catch(() => null);
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const inline = parts.find(p => p?.inlineData?.data)?.inlineData;
+        if (!inline || !inline.data || sessionId !== speechSessionId) {
+          lastTtsError = { code: 'EMPTY_AUDIO', message: 'Model returned no audio bytes' };
+          continue;
+        }
+
+        const mime = String(inline.mimeType || 'audio/L16;rate=24000');
+        let audioBuffer = null;
+        if (mime.toLowerCase().includes('l16') || mime.toLowerCase().includes('pcm')) {
+          const rateMatch = mime.match(/rate=(\d+)/i);
+          const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+          audioBuffer = pcmBase64ToAudioBuffer(ctx, inline.data, rate);
+        } else {
+          const bin = atob(inline.data);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          audioBuffer = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        }
+
+        if (audioBuffer) {
+          lastTtsError = null;
+          cacheTtsBuffer(cacheKey, audioBuffer);
+          return audioBuffer;
+        }
+      } catch (err) {
+        if (timeoutId) clearTimeout(timeoutId);
+        lastTtsError = { code: err?.name || 'NET_ERR', message: err?.message || 'Network error' };
+        console.warn(`Gemini TTS (${modelId}) exception:`, err);
+      }
+    }
+    return null;
+  }
+
+  async function playAudioBufferViaWebAudio(audioBuffer, sessionId, sourceBtn = null) {
+    if (!audioBuffer || sessionId !== speechSessionId) return false;
+    const ctx = ensureTtsAudioContext();
+    if (!ctx || !ttsAnalyser) return false;
+
+    try {
+      if (ctx.state !== 'running') {
+        await ctx.resume();
+      }
+    } catch (err) {
+      lastTtsError = { code: 'CTX_SUSPENDED', message: err?.message || 'AudioContext suspended' };
+      console.warn('AudioContext resume failed:', err);
+      return false;
+    }
+    if (sessionId !== speechSessionId || ctx.state !== 'running') {
+      if (ctx.state !== 'running') {
+        lastTtsError = { code: 'CTX_SUSPENDED', message: 'AudioContext requires user tap' };
+      }
+      return false;
+    }
+
     return new Promise((resolve) => {
       if (sessionId !== speechSessionId) {
         resolve(false);
         return;
       }
-      const audio = sharedTtsAudio;
-      try { audio.pause(); } catch (_) {}
-      audio.muted = false;
-      audio.volume = 1.0;
-      try { audio.referrerPolicy = 'no-referrer'; } catch (_) {}
-      activeTtsAudio = audio;
+      if (ttsActiveSource) {
+        try {
+          ttsActiveSource.onended = null;
+          ttsActiveSource.stop(0);
+          ttsActiveSource.disconnect();
+        } catch (_) {}
+        ttsActiveSource = null;
+      }
+
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(ttsAnalyser);
+      ttsActiveSource = source;
 
       let settled = false;
-      let startedPlaying = false;
-      const watchdog = setTimeout(() => {
-        if (!startedPlaying) done(false);
-      }, 6500);
-
       const done = (ok) => {
         if (settled) return;
         settled = true;
-        clearTimeout(watchdog);
-        audio.onplaying = null;
-        audio.onended = null;
-        audio.onerror = null;
-        if (activeTtsAudio === audio) activeTtsAudio = null;
+        clearTimeout(safetyTimer);
+        source.onended = null;
+        try { source.disconnect(); } catch (_) {}
+        if (ttsActiveSource === source) ttsActiveSource = null;
         resolve(ok);
       };
 
-      audio.onplaying = () => {
-        if (sessionId !== speechSessionId) {
-          try { audio.pause(); } catch (_) {}
-          done(false);
-          return;
-        }
-        startedPlaying = true;
-        clearTimeout(watchdog);
-        // Only animate the 3D character mouth when real sound is actually playing!
-        setCharacterSpeakingVisual(true);
-      };
-      audio.onended = () => done(true);
-      audio.onerror = () => done(false);
+      const maxDurationMs = Math.max(2500, Math.ceil(audioBuffer.duration * 1000) + 2000);
+      const safetyTimer = setTimeout(() => done(true), maxDurationMs);
 
-      audio.src = url;
-      try { audio.load(); } catch (_) {}
-      const p = audio.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch((err) => {
-          console.warn('Audio play blocked or failed:', err?.name || err);
-          done(false);
-        });
+      source.onended = () => done(true);
+
+      try {
+        isTtsLoading = false;
+        if (sourceBtn && activeSpeakBtn === sourceBtn) {
+          sourceBtn.classList.remove('loading');
+          sourceBtn.classList.add('active');
+        }
+        setCharacterSpeakingVisual(true);
+        source.start(0);
+      } catch (err) {
+        lastTtsError = { code: 'SRC_START', message: err?.message || 'Source start failed' };
+        console.warn('AudioBufferSource start failed:', err);
+        done(false);
       }
     });
   }
 
-  async function speakViaGeminiTts(cleanText, sessionId) {
-    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
-    if (cleanKey.length < 20) return false;
-    try {
-      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timeoutId = controller ? setTimeout(() => controller.abort(), 9000) : null;
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(cleanKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller ? controller.signal : undefined,
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: cleanText.slice(0, 320) }] }],
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: 'Puck' }
-                }
-              }
-            }
-          })
-        }
-      );
-      if (timeoutId) clearTimeout(timeoutId);
-      if (!res.ok || sessionId !== speechSessionId) return false;
-      const data = await res.json().catch(() => null);
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      const inline = parts.find(p => p?.inlineData?.data)?.inlineData;
-      if (!inline || !inline.data || sessionId !== speechSessionId) return false;
-
-      const mime = String(inline.mimeType || 'audio/L16;rate=24000');
-      let url = '';
-      if (mime.toLowerCase().includes('l16') || mime.toLowerCase().includes('pcm')) {
-        const rateMatch = mime.match(/rate=(\d+)/i);
-        const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-        url = pcmBase64ToWavUrl(inline.data, rate);
-      } else {
-        const bin = atob(inline.data);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        url = URL.createObjectURL(new Blob([arr], { type: mime }));
-      }
-      if (activeTtsBlobUrl) {
-        try { URL.revokeObjectURL(activeTtsBlobUrl); } catch (_) {}
-      }
-      activeTtsBlobUrl = url;
-      return await playAudioUrlSequential(url, sessionId);
-    } catch (_) {
-      return false;
-    }
-  }
-
-  async function speakViaOnlineArabicAudio(chunks, sessionId) {
+  async function speakViaPipelinedGeminiTts(chunks, isArabic, sessionId, sourceBtn = null) {
+    if (!chunks.length) return false;
     let anyPlayed = false;
-    for (const chunk of chunks) {
+    // Kick off chunk 0 immediately; then pre-fetch chunk i+1 while chunk i plays -> 0ms gap between sentences!
+    let nextBufferPromise = fetchGeminiTtsBuffer(chunks[0], isArabic, sessionId);
+
+    for (let i = 0; i < chunks.length; i++) {
       if (sessionId !== speechSessionId) return anyPlayed;
-      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=ar&client=gtx&q=${encodeURIComponent(chunk)}`;
-      const ok = await playAudioUrlSequential(url, sessionId);
+      const audioBuffer = await nextBufferPromise;
+      if (!audioBuffer || sessionId !== speechSessionId) {
+        return anyPlayed;
+      }
+      if (i + 1 < chunks.length) {
+        nextBufferPromise = fetchGeminiTtsBuffer(chunks[i + 1], isArabic, sessionId);
+      } else {
+        nextBufferPromise = null;
+      }
+      const ok = await playAudioBufferViaWebAudio(audioBuffer, sessionId, sourceBtn);
       if (!ok) return anyPlayed;
       anyPlayed = true;
     }
     return anyPlayed;
   }
 
-  function speakChunksWithWebSpeech(chunks, voice, langCode, sessionId) {
+  function speakChunksWithWebSpeech(chunks, voice, langCode, sessionId, sourceBtn = null) {
     return new Promise((resolve) => {
       if (!('speechSynthesis' in window) || !chunks.length) {
         resolve(false);
@@ -4905,19 +5051,26 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         } else {
           utter.lang = langCode;
         }
-        utter.rate = 1.02;
+        utter.rate = 1.0;
         let startedThisChunk = false;
         const startWatchdog = setTimeout(() => {
           if (!startedThisChunk && sessionId === speechSessionId) {
             try { window.speechSynthesis.cancel(); } catch (_) {}
             resolve(anyStarted);
           }
-        }, 2200);
+        }, 2000);
         utter.onstart = () => {
           startedThisChunk = true;
           anyStarted = true;
+          isTtsLoading = false;
           clearTimeout(startWatchdog);
-          if (sessionId === speechSessionId) setCharacterSpeakingVisual(true);
+          if (sessionId === speechSessionId) {
+            if (sourceBtn && activeSpeakBtn === sourceBtn) {
+              sourceBtn.classList.remove('loading');
+              sourceBtn.classList.add('active');
+            }
+            setCharacterSpeakingVisual(true);
+          }
         };
         utter.onend = () => {
           clearTimeout(startWatchdog);
@@ -4938,36 +5091,67 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
   function stopAllSpeech() {
     speechSessionId++;
+    isTtsLoading = false;
+    smoothedAudioAmp = 0;
     if ('speechSynthesis' in window) {
-      try { window.speechSynthesis.cancel(); } catch (_) {}
-    }
-    if (activeTtsAudio) {
       try {
-        activeTtsAudio.onplaying = null;
-        activeTtsAudio.onended = null;
-        activeTtsAudio.onerror = null;
-        activeTtsAudio.pause();
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
       } catch (_) {}
-      activeTtsAudio = null;
     }
-    if (activeTtsBlobUrl) {
-      try { URL.revokeObjectURL(activeTtsBlobUrl); } catch (_) {}
-      activeTtsBlobUrl = null;
+    if (ttsActiveSource) {
+      try {
+        ttsActiveSource.onended = null;
+        ttsActiveSource.stop(0);
+        ttsActiveSource.disconnect();
+      } catch (_) {}
+      ttsActiveSource = null;
     }
     setCharacterSpeakingVisual(false);
     if (activeSpeakBtn) {
-      activeSpeakBtn.classList.remove('active');
+      activeSpeakBtn.classList.remove('active', 'loading');
       activeSpeakBtn = null;
     }
   }
 
+  function formatTtsFailureToast(hasGeminiKey, isAr) {
+    if (!hasGeminiKey) {
+      return isAr
+        ? 'أضف مفتاح Gemini API لتفعيل صوت جو ألفا العربي، أو فعّل حزمة الصوت العربي بالهاتف'
+        : 'Add a Gemini API key in Settings to enable built-in AI voice';
+    }
+    const code = lastTtsError?.code;
+    if (code === 429) {
+      return isAr
+        ? 'تم تجاوز حد طلبات الصوت مؤقتاً (429) — حاول مرة أخرى بعد لحظات'
+        : 'Voice quota temporarily reached (429) — please try again shortly';
+    }
+    if (code === 401 || code === 403) {
+      return isAr
+        ? 'مفتاح Gemini API لا يملك صلاحية نموذج الصوت — تحقق من المفتاح في الإعدادات'
+        : 'Gemini API key lacks TTS permission — check your key in Settings';
+    }
+    if (code === 'CTX_SUSPENDED') {
+      return isAr
+        ? 'اضغط زر السماعة لتشغيل الصوت وتأكد من رفع صوت الجهاز'
+        : 'Tap the speaker button to enable audio and check device volume';
+    }
+    return isAr
+      ? 'تعذر تشغيل الصوت حالياً — تأكد من الاتصال بالإنترنت ورفع الصوت واضغط السماعة مجدداً'
+      : 'Could not play audio — check connection & volume, then tap speaker again';
+  }
+
   async function speakText(text, sourceBtn = null) {
     if (!text) return;
+    // CRITICAL: Unlock/resume persistent Web Audio AudioContext synchronously inside the user tap!
     unlockMobileAudio();
-    if (sourceBtn && activeSpeakBtn === sourceBtn && explorerAura.classList.contains('speaking')) {
+
+    if (sourceBtn && activeSpeakBtn === sourceBtn && isAudioPlayingOrLoading()) {
       stopAllSpeech();
       return;
     }
+    const wasWebSpeechBusy = ('speechSynthesis' in window) && (window.speechSynthesis.speaking || window.speechSynthesis.pending);
     stopAllSpeech();
 
     const sessionId = speechSessionId;
@@ -4975,47 +5159,82 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const clean = cleanTextForSpeech(text, hasArabic);
     if (!clean) return;
 
-    // Short chunks (<= 115 chars) make the very first spoken sentence start in ~0.35s!
-    const chunks = splitSpeechChunks(clean, 115);
+    const chunks = splitSpeechChunks(clean, 95, 185);
     if (!chunks.length) return;
 
+    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
+    const hasGeminiKey = cleanKey.length >= 20;
+    lastTtsError = null;
+    isTtsLoading = true;
     activeSpeakBtn = sourceBtn;
-    if (activeSpeakBtn) activeSpeakBtn.classList.add('active');
+    if (activeSpeakBtn) {
+      activeSpeakBtn.classList.add('loading');
+    }
 
     const finish = () => {
       if (sessionId !== speechSessionId) return;
+      isTtsLoading = false;
+      smoothedAudioAmp = 0;
       setCharacterSpeakingVisual(false);
       if (activeSpeakBtn === sourceBtn) {
-        if (activeSpeakBtn) activeSpeakBtn.classList.remove('active');
+        if (activeSpeakBtn) activeSpeakBtn.classList.remove('active', 'loading');
         activeSpeakBtn = null;
       }
     };
 
     try {
-      await waitForSpeechVoices(90);
-      if (sessionId !== speechSessionId) return;
+      let played = false;
 
       if (hasArabic) {
-        let played = false;
-        const arabicVoice = findBestSpeechVoice(true);
-        // 1. Instant local/system Arabic voice (0ms latency!)
-        if (arabicVoice) {
-          played = await speakChunksWithWebSpeech(chunks, arabicVoice, arabicVoice.lang || 'ar-EG', sessionId);
+        // Priority 1 (when Gemini API key is configured):
+        // Pipelined Gemini 2.5 TTS -> unlocked Web Audio API (AudioContext + AnalyserNode)
+        // Guarantees natural Arabic pronunciation + TRUE real-time waveform 3D lip-sync on Samsung Browser!
+        if (hasGeminiKey) {
+          played = await speakViaPipelinedGeminiTts(chunks, true, sessionId, sourceBtn);
         }
-        // 2. Fast online Arabic audio (~0.35s first-chunk latency — avoids 5-10s Gemini TTS delay!)
+
+        // Priority 2 (offline / no-key / quota fallback):
+        // Native Web Speech API — strictly ONLY if a confirmed Arabic voice exists (or voice list is empty on Android),
+        // NEVER letting an English voice misread Arabic text!
         if (!played && sessionId === speechSessionId) {
-          played = await speakViaOnlineArabicAudio(chunks, sessionId);
+          const allVoices = refreshSpeechVoices();
+          const arabicVoice = findBestSpeechVoice(true);
+          if (arabicVoice || allVoices.length === 0) {
+            if (wasWebSpeechBusy) {
+              await new Promise(r => setTimeout(r, 60));
+            }
+            if (sessionId === speechSessionId) {
+              played = await speakChunksWithWebSpeech(
+                chunks,
+                arabicVoice,
+                (arabicVoice && arabicVoice.lang) || 'ar-EG',
+                sessionId,
+                sourceBtn
+              );
+            }
+          }
         }
-        // 3. Fallback to Gemini TTS only if both local & online Arabic voices failed
+
         if (!played && sessionId === speechSessionId) {
-          played = await speakViaGeminiTts(clean, sessionId);
-        }
-        if (!played && sessionId === speechSessionId) {
-          showToast('تعذر تشغيل الصوت تلقائياً — اضغط زر السماعة مجدداً أو تأكد من رفع الصوت');
+          showToast(formatTtsFailureToast(hasGeminiKey, true));
         }
       } else {
+        // English text: try synchronous instant native English voice first, then Gemini TTS Web Audio
         const enVoice = findBestSpeechVoice(false);
-        await speakChunksWithWebSpeech(chunks, enVoice, (enVoice && enVoice.lang) || 'en-US', sessionId);
+        if (enVoice) {
+          if (wasWebSpeechBusy) {
+            await new Promise(r => setTimeout(r, 60));
+          }
+          if (sessionId === speechSessionId) {
+            played = await speakChunksWithWebSpeech(chunks, enVoice, enVoice.lang || 'en-US', sessionId, sourceBtn);
+          }
+        }
+        if (!played && hasGeminiKey && sessionId === speechSessionId) {
+          played = await speakViaPipelinedGeminiTts(chunks, false, sessionId, sourceBtn);
+        }
+        if (!played && sessionId === speechSessionId) {
+          showToast(formatTtsFailureToast(hasGeminiKey, state.lang === 'ar'));
+        }
       }
     } finally {
       finish();
@@ -6599,6 +6818,17 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     return bookTitle.replace(/^كتاب\s+/, '').trim();
   }
 
+  function setFormattedChatHtml(el, rawText) {
+    if (!el) return;
+    const escaped = String(rawText || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+    el.innerHTML = escaped.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  }
+
   function appendAiMessage(replyText, ragHits = []) {
     const isAr = state.lang === 'ar';
     const aiBubble = document.createElement('div');
@@ -6666,7 +6896,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
     const bodyEl = document.createElement('div');
     bodyEl.className = 'msg-ai-body';
-    bodyEl.textContent = replyText;
+    setFormattedChatHtml(bodyEl, replyText);
     aiBubble.appendChild(bodyEl);
 
     if (Array.isArray(ragHits) && ragHits.length > 0) {
@@ -6794,7 +7024,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
         if (streamBody && partial) {
           streamBody.style.color = '';
           streamBody.style.fontWeight = '';
-          streamBody.textContent = partial;
+          setFormattedChatHtml(streamBody, partial);
           scrollChatToBottom();
         }
       });
@@ -6904,12 +7134,12 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     try {
       const res = await generateAlphaGoResult(cleanQ, false, (partial) => {
         if (partial && state.isVoiceCallActive) {
-          speechEl.textContent = partial;
+          setFormattedChatHtml(speechEl, partial);
         }
       }, { liveMode: true });
       const reply = (res && res.text) ? res.text : '';
       if (!state.isVoiceCallActive) return;
-      speechEl.textContent = reply;
+      setFormattedChatHtml(speechEl, reply);
       if (!isLiveMuted && reply) {
         speakText(reply);
       }
@@ -6932,7 +7162,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   document.getElementById('liveMuteBtn').addEventListener('click', (e) => {
     unlockMobileAudio();
     const btn = e.currentTarget;
-    const isCurrentlySpeaking = explorerAura.classList.contains('speaking') || Boolean(activeTtsAudio);
+    const isCurrentlySpeaking = isAudioPlayingOrLoading();
     const currentLine = (document.getElementById('liveSpeechLine')?.textContent || '').trim();
 
     if (isLiveMuted) {
@@ -7637,15 +7867,53 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     const blinkCycle = elapsedSec % 3.7;
     const blinkVal = blinkCycle < 0.14 ? Math.sin((blinkCycle / 0.14) * Math.PI) : 0;
 
-    const jawVal = isSpeaking
-      ? Math.max(0.08, Math.min(0.85, 0.36 + Math.sin(elapsedSec * 16.5) * 0.28 + Math.sin(elapsedSec * 8.4) * 0.16))
-      : 0;
-    const aaVal = isSpeaking ? Math.max(0, Math.sin(elapsedSec * 11.2) * 0.55) : 0;
-    const oVal = isSpeaking ? Math.max(0, Math.cos(elapsedSec * 9.1) * 0.45) : 0;
-    const eVal = isSpeaking ? Math.max(0, Math.sin(elapsedSec * 14.3 + 1.2) * 0.42) : 0;
-    const ppVal = isSpeaking ? Math.max(0, -Math.sin(elapsedSec * 16.5) * 0.35) : 0;
-    const smileVal = isExcited ? 0.82 : (isSpeaking ? 0.38 : 0.24);
-    const browVal = isExcited ? 0.55 : (isSpeaking ? 0.26 + Math.sin(elapsedSec * 3.1) * 0.12 : 0.10);
+    // Drive real-time lip-sync directly from Web Audio AnalyserNode waveform when playing Gemini TTS!
+    const liveAmp = isSpeaking ? getLiveAudioAmplitude() : -1;
+    let jawVal = 0;
+    let aaVal = 0;
+    let oVal = 0;
+    let eVal = 0;
+    let ppVal = 0;
+    let smileVal = isExcited ? 0.82 : 0.24;
+    let browVal = isExcited ? 0.55 : 0.10;
+
+    if (isSpeaking && liveAmp >= 0) {
+      // Real audio waveform lip-sync: mouth opens & closes in lockstep with actual spoken syllables!
+      const energy = Math.min(1, liveAmp * 1.25);
+      jawVal = energy > 0.04 ? Math.min(0.92, 0.06 + energy * 0.84) : 0;
+      const p1 = Math.max(0, Math.sin(elapsedSec * 9.5));
+      const p2 = Math.max(0, Math.cos(elapsedSec * 7.8));
+      const p3 = Math.max(0, Math.sin(elapsedSec * 12.6 + 1.4));
+      aaVal = energy * (0.28 + p1 * 0.52);
+      oVal = energy * (0.14 + p2 * 0.44);
+      eVal = energy * (0.12 + p3 * 0.40);
+      ppVal = energy > 0.03 && energy < 0.24 ? (0.24 - energy) * 1.45 : 0;
+      smileVal = 0.28 + energy * 0.18;
+      browVal = 0.16 + energy * 0.34;
+
+      // Sync Live Call 7-bar equalizer heights with live voice energy
+      if (state.isVoiceCallActive) {
+        const liveEq = document.getElementById('liveEq7');
+        if (liveEq) {
+          const bars = liveEq.querySelectorAll('span');
+          const weights = [0.55, 0.8, 1.0, 1.15, 1.0, 0.8, 0.55];
+          for (let i = 0; i < bars.length; i++) {
+            const wave = 0.72 + 0.28 * Math.sin(elapsedSec * (11 + i * 1.7) + i);
+            const px = Math.round(7 + energy * weights[i % weights.length] * wave * 23);
+            bars[i].style.height = `${Math.min(34, Math.max(6, px))}px`;
+          }
+        }
+      }
+    } else if (isSpeaking) {
+      // Fallback smooth syllable cadence when native Web Speech API is speaking
+      jawVal = Math.max(0.08, Math.min(0.82, 0.34 + Math.sin(elapsedSec * 16.5) * 0.26 + Math.sin(elapsedSec * 8.4) * 0.16));
+      aaVal = Math.max(0, Math.sin(elapsedSec * 11.2) * 0.52);
+      oVal = Math.max(0, Math.cos(elapsedSec * 9.1) * 0.42);
+      eVal = Math.max(0, Math.sin(elapsedSec * 14.3 + 1.2) * 0.40);
+      ppVal = Math.max(0, -Math.sin(elapsedSec * 16.5) * 0.32);
+      smileVal = 0.36;
+      browVal = 0.24 + Math.sin(elapsedSec * 3.1) * 0.12;
+    }
 
     for (const mesh of morphMeshes) {
       const inf = mesh.morphTargetInfluences;
