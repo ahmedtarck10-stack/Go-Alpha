@@ -4556,10 +4556,303 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
      AUDIO & SPEECH HELPERS (CLEAN ALPHA GO VOICE, NO HIRO CLIPS)
      --------------------------------------------------------- */
   let activeSpeakBtn = null;
+  let activeTtsAudio = null;
+  let activeTtsBlobUrl = null;
+  let speechSessionId = 0;
+  let cachedSpeechVoices = [];
+
+  function refreshSpeechVoices() {
+    if (!('speechSynthesis' in window)) return [];
+    try {
+      const list = window.speechSynthesis.getVoices() || [];
+      if (list.length > 0) cachedSpeechVoices = list;
+      return cachedSpeechVoices;
+    } catch (_) {
+      return cachedSpeechVoices;
+    }
+  }
+
+  if ('speechSynthesis' in window) {
+    refreshSpeechVoices();
+    try {
+      window.speechSynthesis.onvoiceschanged = refreshSpeechVoices;
+    } catch (_) {}
+  }
+
+  function waitForSpeechVoices(timeoutMs = 280) {
+    const existing = refreshSpeechVoices();
+    if (existing.length > 0 || !('speechSynthesis' in window)) {
+      return Promise.resolve(existing);
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        resolve(refreshSpeechVoices());
+      };
+      const prevHandler = window.speechSynthesis.onvoiceschanged;
+      window.speechSynthesis.onvoiceschanged = () => {
+        if (typeof prevHandler === 'function') prevHandler();
+        finish();
+      };
+      setTimeout(finish, timeoutMs);
+    });
+  }
+
+  function findBestSpeechVoice(wantsArabic) {
+    const voices = refreshSpeechVoices();
+    if (!voices.length) return null;
+
+    if (wantsArabic) {
+      const arabicVoices = voices.filter(v => {
+        const lang = String(v.lang || '').toLowerCase();
+        const name = String(v.name || '').toLowerCase();
+        return (
+          lang === 'ar' ||
+          lang.startsWith('ar-') ||
+          lang.startsWith('ar_') ||
+          name.includes('arabic') ||
+          name.includes('العربية') ||
+          /\b(maged|tarik|hoda|naayf|salma|shakir|laila|zeina|amira)\b/.test(name)
+        );
+      });
+      if (!arabicVoices.length) return null;
+
+      const scoreAr = (v) => {
+        const lang = String(v.lang || '').toLowerCase().replace('_', '-');
+        const name = String(v.name || '').toLowerCase();
+        let s = 100;
+        if (lang === 'ar-eg') s += 60;
+        else if (lang === 'ar-sa') s += 45;
+        else if (lang === 'ar-ae' || lang === 'ar-xa' || lang === 'ar-001' || lang === 'ar') s += 35;
+        if (name.includes('google') || name.includes('natural') || name.includes('neural')) s += 20;
+        if (v.localService) s += 5;
+        return s;
+      };
+      return arabicVoices.sort((a, b) => scoreAr(b) - scoreAr(a))[0];
+    }
+
+    const enVoices = voices.filter(v => String(v.lang || '').toLowerCase().startsWith('en'));
+    if (!enVoices.length) return null;
+    return enVoices.find(v => String(v.lang || '').toLowerCase() === 'en-us') || enVoices[0];
+  }
+
+  function cleanTextForSpeech(text, hasArabic) {
+    let clean = String(text || '')
+      .replace(/https?:\/\/\S+/g, ' ')
+      .replace(/[*_`#~📚📖⚠️✅⏳✨🎯🏆🎬💬📞🔊🔇]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (hasArabic) {
+      clean = clean
+        .replace(/\bGo\s*Alpha\b/gi, 'جو ألفا')
+        .replace(/\bAlpha\s*Go\b/gi, 'جو ألفا');
+    }
+    return clean;
+  }
+
+  function splitSpeechChunks(text, maxLen = 160) {
+    const clean = String(text || '').trim();
+    if (!clean) return [];
+    const rawParts = clean.split(/(?<=[.!?؟؛\n])\s+/);
+    const chunks = [];
+    let current = '';
+
+    const pushChunk = (str) => {
+      const t = str.trim();
+      if (!t) return;
+      if (t.length <= maxLen) {
+        chunks.push(t);
+        return;
+      }
+      const words = t.split(/\s+/);
+      let piece = '';
+      for (const w of words) {
+        if ((piece + ' ' + w).trim().length > maxLen && piece) {
+          chunks.push(piece.trim());
+          piece = w;
+        } else {
+          piece = (piece + ' ' + w).trim();
+        }
+      }
+      if (piece) chunks.push(piece.trim());
+    };
+
+    for (const part of rawParts) {
+      if ((current + ' ' + part).trim().length <= maxLen) {
+        current = (current + ' ' + part).trim();
+      } else {
+        if (current) pushChunk(current);
+        current = part;
+      }
+    }
+    if (current) pushChunk(current);
+    return chunks;
+  }
+
+  function pcmBase64ToWavUrl(base64Pcm, sampleRate = 24000) {
+    const bin = atob(base64Pcm);
+    const pcmLen = bin.length;
+    const buffer = new ArrayBuffer(44 + pcmLen);
+    const view = new DataView(buffer);
+    const writeStr = (offset, s) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + pcmLen, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, pcmLen, true);
+    const bytes = new Uint8Array(buffer, 44);
+    for (let i = 0; i < pcmLen; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+  }
+
+  function playAudioUrlSequential(url, sessionId) {
+    return new Promise((resolve) => {
+      if (sessionId !== speechSessionId) {
+        resolve(false);
+        return;
+      }
+      const audio = new Audio();
+      audio.preload = 'auto';
+      try { audio.referrerPolicy = 'no-referrer'; } catch (_) {}
+      audio.src = url;
+      activeTtsAudio = audio;
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (activeTtsAudio === audio) activeTtsAudio = null;
+        resolve(ok);
+      };
+      audio.onended = () => done(true);
+      audio.onerror = () => done(false);
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => done(false));
+      }
+    });
+  }
+
+  async function speakViaGeminiTts(cleanText, sessionId) {
+    const cleanKey = typeof sanitizeGeminiKey === 'function' ? sanitizeGeminiKey(state.geminiKey) : '';
+    if (cleanKey.length < 20) return false;
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: cleanText.slice(0, 750) }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Puck' }
+                }
+              }
+            }
+          })
+        }
+      );
+      if (!res.ok || sessionId !== speechSessionId) return false;
+      const data = await res.json().catch(() => null);
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const inline = parts.find(p => p?.inlineData?.data)?.inlineData;
+      if (!inline || !inline.data || sessionId !== speechSessionId) return false;
+
+      const mime = String(inline.mimeType || 'audio/L16;rate=24000');
+      let url = '';
+      if (mime.toLowerCase().includes('l16') || mime.toLowerCase().includes('pcm')) {
+        const rateMatch = mime.match(/rate=(\d+)/i);
+        const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+        url = pcmBase64ToWavUrl(inline.data, rate);
+      } else {
+        const bin = atob(inline.data);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        url = URL.createObjectURL(new Blob([arr], { type: mime }));
+      }
+      if (activeTtsBlobUrl) {
+        try { URL.revokeObjectURL(activeTtsBlobUrl); } catch (_) {}
+      }
+      activeTtsBlobUrl = url;
+      return await playAudioUrlSequential(url, sessionId);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function speakViaOnlineArabicAudio(chunks, sessionId) {
+    let anyPlayed = false;
+    for (const chunk of chunks) {
+      if (sessionId !== speechSessionId) return anyPlayed;
+      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=ar&client=gtx&q=${encodeURIComponent(chunk)}`;
+      const ok = await playAudioUrlSequential(url, sessionId);
+      if (!ok) return anyPlayed;
+      anyPlayed = true;
+    }
+    return anyPlayed;
+  }
+
+  function speakChunksWithWebSpeech(chunks, voice, langCode, sessionId) {
+    return new Promise((resolve) => {
+      if (!('speechSynthesis' in window) || !chunks.length) {
+        resolve(false);
+        return;
+      }
+      let idx = 0;
+      const speakNext = () => {
+        if (sessionId !== speechSessionId) {
+          resolve(true);
+          return;
+        }
+        if (idx >= chunks.length) {
+          resolve(true);
+          return;
+        }
+        const utter = new SpeechSynthesisUtterance(chunks[idx++]);
+        if (voice) {
+          utter.voice = voice;
+          utter.lang = voice.lang || langCode;
+        } else {
+          utter.lang = langCode;
+        }
+        utter.rate = 0.98;
+        utter.onend = speakNext;
+        utter.onerror = () => resolve(idx > 1);
+        window.speechSynthesis.speak(utter);
+      };
+      speakNext();
+    });
+  }
 
   function stopAllSpeech() {
+    speechSessionId++;
     if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+    if (activeTtsAudio) {
+      try {
+        activeTtsAudio.pause();
+        activeTtsAudio.src = '';
+      } catch (_) {}
+      activeTtsAudio = null;
+    }
+    if (activeTtsBlobUrl) {
+      try { URL.revokeObjectURL(activeTtsBlobUrl); } catch (_) {}
+      activeTtsBlobUrl = null;
     }
     explorerAura.classList.remove('speaking');
     const liveEq = document.getElementById('liveEq7');
@@ -4570,35 +4863,62 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     }
   }
 
-  function speakText(text, sourceBtn = null) {
+  async function speakText(text, sourceBtn = null) {
     if (!text) return;
     if (sourceBtn && activeSpeakBtn === sourceBtn && explorerAura.classList.contains('speaking')) {
       stopAllSpeech();
       return;
     }
     stopAllSpeech();
-    if ('speechSynthesis' in window) {
-      const clean = text.replace(/[*_`#📚📖]/g, '');
-      const utter = new SpeechSynthesisUtterance(clean);
-      const hasArabic = /[\u0600-\u06FF]/.test(clean);
-      utter.lang = hasArabic ? 'ar-EG' : 'en-US';
-      utter.rate = 1.0;
-      activeSpeakBtn = sourceBtn;
-      if (activeSpeakBtn) activeSpeakBtn.classList.add('active');
-      explorerAura.classList.add('speaking');
-      const liveEq = document.getElementById('liveEq7');
-      if (liveEq && state.isVoiceCallActive) liveEq.classList.add('animating');
-      const finish = () => {
-        explorerAura.classList.remove('speaking');
-        if (liveEq) liveEq.classList.remove('animating');
-        if (activeSpeakBtn === sourceBtn) {
-          if (activeSpeakBtn) activeSpeakBtn.classList.remove('active');
-          activeSpeakBtn = null;
+
+    const sessionId = speechSessionId;
+    const hasArabic = /[\u0600-\u06FF]/.test(String(text));
+    const clean = cleanTextForSpeech(text, hasArabic);
+    if (!clean) return;
+
+    const chunks = splitSpeechChunks(clean, 155);
+    if (!chunks.length) return;
+
+    activeSpeakBtn = sourceBtn;
+    if (activeSpeakBtn) activeSpeakBtn.classList.add('active');
+    explorerAura.classList.add('speaking');
+    const liveEq = document.getElementById('liveEq7');
+    if (liveEq && state.isVoiceCallActive) liveEq.classList.add('animating');
+
+    const finish = () => {
+      if (sessionId !== speechSessionId) return;
+      explorerAura.classList.remove('speaking');
+      if (liveEq) liveEq.classList.remove('animating');
+      if (activeSpeakBtn === sourceBtn) {
+        if (activeSpeakBtn) activeSpeakBtn.classList.remove('active');
+        activeSpeakBtn = null;
+      }
+    };
+
+    try {
+      await waitForSpeechVoices(280);
+      if (sessionId !== speechSessionId) return;
+
+      if (hasArabic) {
+        const arabicVoice = findBestSpeechVoice(true);
+        if (arabicVoice) {
+          await speakChunksWithWebSpeech(chunks, arabicVoice, arabicVoice.lang || 'ar-EG', sessionId);
+        } else {
+          // Never fall back to an English voice for Arabic text (which skips Arabic & reads only "Go Alpha 1 2 3 4 5")
+          let played = await speakViaGeminiTts(clean, sessionId);
+          if (!played && sessionId === speechSessionId) {
+            played = await speakViaOnlineArabicAudio(chunks, sessionId);
+          }
+          if (!played && sessionId === speechSessionId) {
+            showToast('لتشغيل الصوت العربي بدون إنترنت، ثبّت صوت اللغة العربية في إعدادات تحويل النص إلى كلام بجهازك');
+          }
         }
-      };
-      utter.onend = finish;
-      utter.onerror = finish;
-      window.speechSynthesis.speak(utter);
+      } else {
+        const enVoice = findBestSpeechVoice(false);
+        await speakChunksWithWebSpeech(chunks, enVoice, (enVoice && enVoice.lang) || 'en-US', sessionId);
+      }
+    } finally {
+      finish();
     }
   }
 
@@ -5895,12 +6215,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
       return { ok: false, noKey: true, errorMessage: '' };
     }
 
-    const sysPrompt = isAr
-      ? 'أنت جو ألفا (Go Alpha)، معلم ذكي ومساعد دراسي للطلاب (متخصص في التاريخ والمنهج الإعدادي المصري وتجيب أيضاً على أي سؤال عام بوضوح وتشويق). إذا وُجدت مقتطفات من كتب المنهج فاعتمد عليها واذكر اسم الكتاب ورقم الصفحة.'
+    const replyInArabic = /[\u0600-\u06FF]/.test(String(userText || '')) || isAr;
+    const sysPrompt = replyInArabic
+      ? 'أنت جو ألفا، معلم ذكي ومساعد دراسي للطلاب (متخصص في التاريخ والمنهج الإعدادي المصري وتجيب أيضاً على أي سؤال عام بوضوح وتشويق). أجب دائماً باللغة العربية الواضحة فقط ما لم يطلب الطالب لغة أخرى، واكتب اسمك «جو ألفا» بالعربية. إذا وُجدت مقتطفات من كتب المنهج فاعتمد عليها واذكر اسم الكتاب ورقم الصفحة.'
       : 'You are Go Alpha, an engaging AI tutor for Egyptian Preparatory History and general questions. When curriculum book excerpts are provided, ground your answer in them and cite the book and page.';
 
     const userTurnText = ragContext
-      ? `${isAr ? 'مقتطفات من كتب المنهج:' : 'Curriculum Context:'}\n${ragContext}\n\n${isAr ? 'سؤال الطالب:' : 'Student Question:'} ${userText}`
+      ? `${replyInArabic ? 'مقتطفات من كتب المنهج:' : 'Curriculum Context:'}\n${ragContext}\n\n${replyInArabic ? 'سؤال الطالب:' : 'Student Question:'} ${userText}`
       : userText;
 
     const recentTurns = Array.isArray(state.chatHistory) ? state.chatHistory.slice(-8) : [];
