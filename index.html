@@ -3974,6 +3974,8 @@ body.is-mobile-view .mob-nav-label {
       <button type="button" class="apk-eye-btn" id="toggleKeyVisibilityBtn" aria-label="Show or Hide API Key">👁️</button>
     </div>
 
+    <div id="apiKeyVerifyStatus" class="google-auth-error" role="status" style="margin-top:-2px;"></div>
+
     <div style="display:flex;gap:8px;">
       <button type="button" class="apk-primary-btn" id="saveGeminiKeyBtn" data-i18n="saveKey">حفظ الإعدادات والمفتاح</button>
       <button type="button" class="apk-outline-btn" id="clearGeminiKeyBtn" style="max-width:120px;" data-i18n="clearKey">مسح المفتاح</button>
@@ -4240,7 +4242,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     isPlusMenuOpen: false,
     isVoiceCallActive: false,
     xpScore: parseInt(localStorage.getItem('alpha_go_xp') || '2450', 10),
-    geminiKey: localStorage.getItem('alpha_go_gemini_key') || '',
+    geminiKey: (localStorage.getItem('alpha_go_gemini_key') || '').replace(/[\s"'`]+/g, ''),
+    chatHistory: [],
+    isSendingChat: false,
     books: [],
     quiz: {
       gradeId: null,
@@ -5747,45 +5751,218 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     });
   }
 
+  function sanitizeGeminiKey(raw) {
+    return String(raw || '').replace(/[\s"'`\u200B-\u200D\uFEFF]+/g, '').trim();
+  }
+
+  function extractGeminiResponseText(data) {
+    const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+    for (const cand of candidates) {
+      const parts = Array.isArray(cand?.content?.parts) ? cand.content.parts : [];
+      const visibleText = parts
+        .filter(p => !p.thought && typeof p.text === 'string' && p.text.trim().length > 0)
+        .map(p => p.text)
+        .join('\n')
+        .trim();
+      if (visibleText) return visibleText;
+
+      const anyText = parts
+        .filter(p => typeof p.text === 'string' && p.text.trim().length > 0)
+        .map(p => p.text)
+        .join('\n')
+        .trim();
+      if (anyText) return anyText;
+    }
+    return '';
+  }
+
+  function formatGeminiApiError(status, errBody, isAr) {
+    const rawMsg = String(errBody?.error?.message || errBody?.message || '').trim();
+    const rawStatus = String(errBody?.error?.status || '').toUpperCase();
+    const lower = rawMsg.toLowerCase();
+
+    if (status === 400 && (lower.includes('api key') || lower.includes('api_key_invalid') || rawStatus === 'INVALID_ARGUMENT')) {
+      return isAr
+        ? 'مفتاح Gemini API غير صحيح. تأكد من نسخه بالكامل من Google AI Studio (يبدأ بـ AIzaSy) بدون مسافات.'
+        : 'Invalid Gemini API key. Make sure you copied the full key (starting with AIzaSy) from Google AI Studio.';
+    }
+    if (status === 401 || status === 403 || rawStatus === 'PERMISSION_DENIED') {
+      return isAr
+        ? `مفتاح Gemini API مرفوض (${status}). تأكد من أن المفتاح صالح وغير مقيد بدومين مختلف أو مقيّد الصلاحيات.`
+        : `Gemini API key rejected (${status}). Ensure the key is active and has no incompatible HTTP referrer restrictions.`;
+    }
+    if (status === 429 || rawStatus === 'RESOURCE_EXHAUSTED') {
+      return isAr
+        ? 'تم تجاوز الحد المجاني المؤقت لمفتاح Gemini API (429). انتظر قليلاً ثم أعد المحاولة أو استخدم مفتاحاً آخر.'
+        : 'Gemini API free-tier quota exceeded (429). Wait a moment and retry, or try another key.';
+    }
+    if (status === 404 || rawStatus === 'NOT_FOUND') {
+      return isAr
+        ? 'النموذج المحدد غير متاح لهذا المفتاح حالياً.'
+        : 'The selected Gemini model is currently unavailable for this key.';
+    }
+    if (rawMsg) {
+      return isAr ? `خطأ من Gemini API (${status || 'شبكة'}): ${rawMsg}` : `Gemini API error (${status || 'network'}): ${rawMsg}`;
+    }
+    return isAr
+      ? 'تعذّر الاتصال بخدمة Gemini API. تأكد من اتصالك بالإنترنت وصحة المفتاح.'
+      : 'Could not reach Gemini API. Please check your internet connection and API key.';
+  }
+
+  async function callGeminiWebApi(userText, ragContext, isAr) {
+    const cleanKey = sanitizeGeminiKey(state.geminiKey);
+    if (cleanKey.length < 20) {
+      return { ok: false, noKey: true, errorMessage: '' };
+    }
+
+    const sysPrompt = isAr
+      ? 'أنت جو ألفا (Go Alpha)، معلم ذكي ومساعد دراسي للطلاب (متخصص في التاريخ والمنهج الإعدادي المصري وتجيب أيضاً على أي سؤال عام بوضوح وتشويق). إذا وُجدت مقتطفات من كتب المنهج فاعتمد عليها واذكر اسم الكتاب ورقم الصفحة.'
+      : 'You are Go Alpha, an engaging AI tutor for Egyptian Preparatory History and general questions. When curriculum book excerpts are provided, ground your answer in them and cite the book and page.';
+
+    const userTurnText = ragContext
+      ? `${isAr ? 'مقتطفات من كتب المنهج:' : 'Curriculum Context:'}\n${ragContext}\n\n${isAr ? 'سؤال الطالب:' : 'Student Question:'} ${userText}`
+      : userText;
+
+    const recentTurns = Array.isArray(state.chatHistory) ? state.chatHistory.slice(-8) : [];
+    const contents = [
+      ...recentTurns.map(turn => ({
+        role: turn.role,
+        parts: [{ text: turn.text }]
+      })),
+      { role: 'user', parts: [{ text: userTurnText }] }
+    ];
+
+    const preferred = state.geminiModel || 'gemini-2.5-flash';
+    const candidateModels = [...new Set([
+      preferred,
+      'gemini-2.5-flash',
+      'gemini-2.0-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-1.5-flash'
+    ])];
+
+    let lastStatus = 0;
+    let lastErrBody = null;
+
+    for (const modelId of candidateModels) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: sysPrompt }] },
+              contents,
+              generationConfig: {
+                temperature: 0.7,
+                maxOutputTokens: 1024
+              }
+            })
+          }
+        );
+
+        const data = await res.json().catch(() => null);
+        if (res.ok && data) {
+          const out = extractGeminiResponseText(data);
+          if (out) {
+            return { ok: true, text: out, modelId };
+          }
+          const blockReason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
+          if (blockReason && blockReason !== 'STOP') {
+            lastStatus = 200;
+            lastErrBody = { message: isAr ? `تم إيقاف الرد (${blockReason}). جرّب صياغة السؤال بشكل آخر.` : `Response stopped (${blockReason}).` };
+          }
+          continue;
+        }
+
+        lastStatus = res.status;
+        lastErrBody = data;
+        const msgLower = String(data?.error?.message || '').toLowerCase();
+        // Stop immediately on definitively invalid or forbidden API keys
+        if (res.status === 401 || res.status === 403 || (res.status === 400 && (msgLower.includes('api key') || msgLower.includes('api_key_invalid')))) {
+          break;
+        }
+        // Otherwise (404 model unavailable, 429 quota on Pro, 500/503 transient), try next model in fallback chain
+      } catch (err) {
+        lastStatus = 0;
+        lastErrBody = { message: err?.message || '' };
+      }
+    }
+
+    return {
+      ok: false,
+      noKey: false,
+      status: lastStatus,
+      errorMessage: formatGeminiApiError(lastStatus, lastErrBody, isAr)
+    };
+  }
+
+  async function verifyGeminiApiKey(rawKey) {
+    const isAr = state.lang === 'ar';
+    const cleanKey = sanitizeGeminiKey(rawKey);
+    if (!cleanKey) return { ok: true, empty: true };
+    if (!cleanKey.startsWith('AIza') || cleanKey.length < 25) {
+      return {
+        ok: false,
+        message: isAr
+          ? 'صيغة المفتاح غير صحيحة. مفتاح Google AI Studio يجب أن يبدأ بـ AIzaSy ويكون مكتملاً.'
+          : 'Invalid key format. A Google AI Studio API key starts with AIzaSy.'
+      };
+    }
+
+    const prevKey = state.geminiKey;
+    state.geminiKey = cleanKey;
+    const prevHistory = state.chatHistory;
+    state.chatHistory = [];
+    try {
+      const check = await callGeminiWebApi(isAr ? 'قل مرحباً باختصار.' : 'Say hello briefly.', '', isAr);
+      if (check.ok) {
+        return { ok: true, modelId: check.modelId };
+      }
+      return { ok: false, message: check.errorMessage };
+    } finally {
+      state.chatHistory = prevHistory;
+      state.geminiKey = prevKey;
+    }
+  }
+
   async function generateAlphaGoResult(userText, forceRag = false) {
     const isAr = state.lang === 'ar';
     const ragHits = (state.deepSearch || forceRag) ? findBestRagChunks(userText, 4) : [];
     const ragContext = ragHits.map(h => `[${h.bookTitle} • ص ${h.chunk.pageRange}] ${h.chunk.title}:\n${h.chunk.content}`).join('\n\n');
 
-    if (state.geminiKey.trim().length > 10) {
-      try {
-        const sysPrompt = isAr
-          ? 'أنت جو ألفا (Go Alpha)، معلم التاريخ الذكي للمرحلة الإعدادية في مصر. أجب بوضوح وتشويق، واستند إلى مقتطفات المنهج إن وُجدت مع ذكر اسم الكتاب ورقم الصفحة.'
-          : 'You are Go Alpha, an engaging AI History Tutor for Egyptian Preparatory students. Cite provided curriculum book pages clearly.';
-        const fullPrompt = ragContext
-          ? `${sysPrompt}\n\nCurriculum Context:\n${ragContext}\n\nStudent Question: ${userText}`
-          : `${sysPrompt}\n\nStudent Question: ${userText}`;
-
-        const modelId = state.geminiModel || 'gemini-2.5-flash';
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(state.geminiKey.trim())}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [{ text: fullPrompt }] }] })
-          }
-        );
-        if (res.ok) {
-          const data = await res.json();
-          const out = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (out) return { text: out.trim(), ragHits };
+    const cleanKey = sanitizeGeminiKey(state.geminiKey);
+    let geminiErrorMsg = '';
+    if (cleanKey.length > 10) {
+      const apiRes = await callGeminiWebApi(userText, ragContext, isAr);
+      if (apiRes.ok && apiRes.text) {
+        state.chatHistory.push({ role: 'user', text: userText });
+        state.chatHistory.push({ role: 'model', text: apiRes.text });
+        if (state.chatHistory.length > 16) {
+          state.chatHistory = state.chatHistory.slice(-16);
         }
-      } catch (e) {
-        console.warn('Gemini REST fallback to local RAG:', e);
+        return { text: apiRes.text, ragHits };
       }
+      geminiErrorMsg = apiRes.errorMessage || '';
     }
 
     if (ragHits.length > 0) {
       const top = ragHits[0];
-      const text = isAr
+      const excerpt = isAr
         ? `📖 من كتاب «${top.bookTitle}» (ص ${top.chunk.pageRange}) — ${top.chunk.title}:\n\n${top.chunk.content}`
         : `📖 From "${top.bookTitle}" (p. ${top.chunk.pageRange}) — ${top.chunk.title}:\n\n${top.chunk.content}`;
+      const text = geminiErrorMsg
+        ? `⚠️ ${geminiErrorMsg}\n\n${excerpt}`
+        : excerpt;
       return { text, ragHits };
+    }
+
+    if (geminiErrorMsg) {
+      return {
+        text: `⚠️ ${geminiErrorMsg}`,
+        ragHits: []
+      };
     }
 
     const fallbackText = isAr
@@ -5933,13 +6110,20 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
   }
 
   async function submitMessage(overrideText) {
-    const text = (typeof overrideText === 'string' ? overrideText : promptInput.value).trim();
-    if (!text) return;
+    const rawText = (typeof overrideText === 'string' ? overrideText : promptInput.value).trim();
+    if (!rawText || state.isSendingChat) return;
+    const isAr = state.lang === 'ar';
     ensureMobileChatActive();
+
+    // Auto-detect if the user pasted a Gemini API key directly in the chat box
+    const possibleKey = sanitizeGeminiKey(rawText);
+    const looksLikeApiKey = /^AIza[0-9A-Za-z_-]{30,60}$/.test(possibleKey);
 
     const userBubble = document.createElement('div');
     userBubble.className = 'msg-user';
-    userBubble.textContent = text;
+    userBubble.textContent = looksLikeApiKey
+      ? `${possibleKey.slice(0, 8)}••••••••••••`
+      : rawText;
     chatFeed.appendChild(userBubble);
     if (typeof overrideText !== 'string') {
       promptInput.value = '';
@@ -5951,8 +6135,51 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     explorerAura.classList.add('excited');
     setTimeout(() => explorerAura.classList.remove('excited'), 650);
 
-    const result = await generateAlphaGoResult(text);
-    appendAiMessage(result.text, result.ragHits);
+    const thinkingBubble = document.createElement('div');
+    thinkingBubble.className = 'msg-ai';
+    thinkingBubble.innerHTML = `<div class="msg-ai-body" style="color:var(--gold-light);font-weight:700;">⏳ ${
+      looksLikeApiKey
+        ? (isAr ? 'جاري التحقق من مفتاح Gemini API وتفعيله...' : 'Verifying and activating Gemini API key...')
+        : (isAr ? 'جو ألفا يفكر ويبحث عن الإجابة...' : 'Go Alpha is thinking...')
+    }</div>`;
+    chatFeed.appendChild(thinkingBubble);
+    scrollChatToBottom();
+
+    state.isSendingChat = true;
+    const sendBtn = document.getElementById('sendBtn');
+    if (sendBtn) sendBtn.disabled = true;
+
+    try {
+      if (looksLikeApiKey) {
+        const check = await verifyGeminiApiKey(possibleKey);
+        thinkingBubble.remove();
+        if (check.ok) {
+          state.geminiKey = possibleKey;
+          localStorage.setItem('alpha_go_gemini_key', state.geminiKey);
+          updateKeyDots();
+          syncAccountUI();
+          updateSettingsUI();
+          appendAiMessage(
+            isAr
+              ? `✅ تم حفظ وتفعيل مفتاح Gemini API بنجاح (النموذج: ${check.modelId})! يمكنك الآن طرح أي سؤال وسأرد عليك فوراً.`
+              : `✅ Gemini API key saved and verified (${check.modelId})! Ask me anything now.`
+          );
+        } else {
+          appendAiMessage(`⚠️ ${check.message}`);
+        }
+        return;
+      }
+
+      const result = await generateAlphaGoResult(rawText);
+      thinkingBubble.remove();
+      appendAiMessage(result.text, result.ragHits);
+    } finally {
+      if (thinkingBubble.parentNode) thinkingBubble.remove();
+      state.isSendingChat = false;
+      if (sendBtn) sendBtn.disabled = false;
+      scrollChatToBottom();
+      syncScrollBottomFab();
+    }
   }
 
   document.getElementById('sendBtn').addEventListener('click', () => submitMessage());
@@ -6350,22 +6577,81 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     inp.type = inp.type === 'password' ? 'text' : 'password';
   });
 
-  document.getElementById('saveGeminiKeyBtn').addEventListener('click', () => {
-    state.geminiKey = document.getElementById('geminiKeyInput').value.trim();
-    state.userName = document.getElementById('accountNameInput').value.trim();
-    localStorage.setItem('alpha_go_gemini_key', state.geminiKey);
+  function setApiKeyVerifyStatus(msg, isOk = false) {
+    const el = document.getElementById('apiKeyVerifyStatus');
+    if (!el) return;
+    if (!msg) {
+      el.classList.remove('show');
+      el.textContent = '';
+      return;
+    }
+    el.textContent = msg;
+    el.style.background = isOk ? 'rgba(16, 185, 129, 0.16)' : 'rgba(239, 68, 68, 0.15)';
+    el.style.borderColor = isOk ? 'rgba(16, 185, 129, 0.5)' : 'rgba(239, 68, 68, 0.45)';
+    el.style.color = isOk ? '#6ee7b7' : '#fecaca';
+    el.classList.add('show');
+  }
+
+  document.getElementById('saveGeminiKeyBtn').addEventListener('click', async () => {
+    const isAr = state.lang === 'ar';
+    const saveBtn = document.getElementById('saveGeminiKeyBtn');
+    const cleanKey = sanitizeGeminiKey(document.getElementById('geminiKeyInput').value);
+    const cleanName = document.getElementById('accountNameInput').value.trim();
+
+    state.userName = cleanName;
     localStorage.setItem('alpha_go_user_name', state.userName);
-    updateKeyDots();
-    syncAccountUI();
-    updateSettingsUI();
-    document.getElementById('apiKeyModal').classList.remove('open');
-    showToast(state.lang === 'ar' ? 'تم حفظ الحساب ومفتاح Gemini' : 'Account & Gemini API Key Saved');
+
+    if (!cleanKey) {
+      state.geminiKey = '';
+      localStorage.removeItem('alpha_go_gemini_key');
+      setApiKeyVerifyStatus('');
+      updateKeyDots();
+      syncAccountUI();
+      updateSettingsUI();
+      document.getElementById('apiKeyModal').classList.remove('open');
+      showToast(isAr ? 'تم حفظ بيانات الحساب' : 'Account Saved');
+      return;
+    }
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = isAr ? 'جاري فحص المفتاح...' : 'Verifying key...';
+    }
+    setApiKeyVerifyStatus(isAr ? '⏳ جاري اختبار الاتصال بـ Gemini API...' : '⏳ Testing Gemini API connection...', true);
+
+    try {
+      const check = await verifyGeminiApiKey(cleanKey);
+      state.geminiKey = cleanKey;
+      localStorage.setItem('alpha_go_gemini_key', state.geminiKey);
+      document.getElementById('geminiKeyInput').value = cleanKey;
+      updateKeyDots();
+      syncAccountUI();
+      updateSettingsUI();
+
+      if (check.ok) {
+        setApiKeyVerifyStatus(
+          isAr ? `✅ تم الاتصال بـ Gemini بنجاح (${check.modelId})` : `✅ Connected to Gemini (${check.modelId})`,
+          true
+        );
+        document.getElementById('apiKeyModal').classList.remove('open');
+        showToast(isAr ? 'تم حفظ وتفعيل مفتاح Gemini بنجاح ✅' : 'Gemini API Key Verified & Saved ✅');
+      } else {
+        setApiKeyVerifyStatus(`⚠️ ${check.message}`, false);
+        showToast(isAr ? 'تم حفظ المفتاح لكن فشل الاتصال بـ Gemini' : 'Key saved, but Gemini verification failed');
+      }
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = t('saveKey');
+      }
+    }
   });
 
   document.getElementById('clearGeminiKeyBtn').addEventListener('click', () => {
     state.geminiKey = '';
     localStorage.removeItem('alpha_go_gemini_key');
     document.getElementById('geminiKeyInput').value = '';
+    setApiKeyVerifyStatus('');
     updateKeyDots();
     syncAccountUI();
     updateSettingsUI();
