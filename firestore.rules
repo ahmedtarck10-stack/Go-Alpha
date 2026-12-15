@@ -1,0 +1,83 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isSignedIn() && resource != null && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isRequestOwner() {
+      return isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+    }
+
+    // User profile & private subcollections (chat sessions, messages, game progress)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && (!('uid' in request.resource.data) || request.resource.data.uid == userId);
+      allow delete: if isOwner(userId);
+
+      match /sessions/{sessionId} {
+        allow read, write: if isOwner(userId);
+
+        match /messages/{messageId} {
+          allow read, write: if isOwner(userId);
+        }
+      }
+
+      match /prep2_game/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // Prep 2 Game Leaderboard: readable by signed-in users, writable only by the score's owner
+    match /prep2_game_scores/{userId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isOwner(userId);
+    }
+
+    // Cloud Videos: owners manage their own videos; shared videos are readable by signed-in users
+    match /videos/{videoId} {
+      allow read: if isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.isShared == true);
+      allow create: if isRequestOwner();
+      allow update: if isDocOwner() && isRequestOwner();
+      allow delete: if isDocOwner();
+    }
+
+    // Cloud RAG Books, Folders & Chunks
+    match /rag_books/{bookId} {
+      allow read: if isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.isShared == true);
+      allow create: if isRequestOwner();
+      allow update: if isDocOwner() && isRequestOwner();
+      allow delete: if isDocOwner();
+    }
+
+    match /rag_folders/{folderId} {
+      allow read: if isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.isShared == true);
+      allow create: if isRequestOwner();
+      allow update: if isDocOwner() && isRequestOwner();
+      allow delete: if isDocOwner();
+    }
+
+    match /rag_chunks/{chunkId} {
+      allow read: if isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.isShared == true);
+      allow create: if isRequestOwner();
+      allow update: if isDocOwner() && isRequestOwner();
+      allow delete: if isDocOwner();
+    }
+
+    // Default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -2577,6 +2577,83 @@ button.apk-settings-card:active {
   border-color: rgba(16, 185, 129, 0.45);
 }
 
+.google-signin-btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1f1f1f;
+  font-weight: 800;
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition: transform 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
+}
+
+.google-signin-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(246, 204, 114, 0.25);
+}
+
+.google-signin-btn:disabled {
+  opacity: 0.68;
+  cursor: wait;
+}
+
+.google-connected-card {
+  border-radius: 14px;
+  padding: 12px 13px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.google-signout-btn {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+  font-weight: 800;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.google-signout-btn:hover {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.google-auth-error {
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+  font-size: 12px;
+  line-height: 1.55;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.google-auth-error.show {
+  display: flex;
+}
+
 .apk-input-row {
   position: relative;
   display: flex;
@@ -3127,7 +3204,7 @@ body.is-mobile-view .mob-nav-label {
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path>
           <circle cx="12" cy="7" r="4" stroke-width="2"></circle>
         </svg>
-        <img id="mobileProfileAvatarImg" src="" alt="" style="display:none;width:100%;height:100%;border-radius:50%;object-fit:cover;">
+        <img id="mobileProfileAvatarImg" src="" alt="" referrerpolicy="no-referrer" style="display:none;width:100%;height:100%;border-radius:50%;object-fit:cover;">
         <span class="key-dot-indicator" id="mobileKeyDot"></span>
       </button>
     </header>
@@ -3829,7 +3906,7 @@ body.is-mobile-view .mob-nav-label {
     <div class="apk-account-avatar-wrap" id="accountAvatarPickerBtn" title="Change profile photo">
       <div class="apk-account-avatar-circle" id="accountAvatarPreviewBox">
         <svg id="accountAvatarPlaceholder" width="32" height="32" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4" stroke-width="2"/></svg>
-        <img id="accountAvatarImg" src="" alt="Account Avatar" style="display:none;">
+        <img id="accountAvatarImg" src="" alt="Account Avatar" referrerpolicy="no-referrer" style="display:none;">
       </div>
       <span class="apk-avatar-cam-badge">📷</span>
       <input type="file" id="profilePhotoInput" accept="image/*" hidden>
@@ -3837,8 +3914,43 @@ body.is-mobile-view .mob-nav-label {
 
     <div style="text-align:center;">
       <div id="accountDisplayNameText" style="font-size:15px;font-weight:800;color:var(--text-primary);">زائر ملكي</div>
-      <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;" data-i18n="apiModalDesc">
-        اضغط على الصورة لاختيار صورة حسابك، وأدخل مفتاح Google AI Studio للتشغيل الفوري أو استخدم البحث الذكي بالكتب تلقائياً.
+      <div id="accountEmailSubtext" style="display:none;font-size:12px;color:#34d399;direction:ltr;margin-top:2px;"></div>
+      <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;margin-top:4px;" data-i18n="apiModalDesc">
+        سجّل دخولك عبر Google أو اضغط على الصورة لتغييرها، وأدخل مفتاح Google AI Studio للتشغيل الفوري.
+      </div>
+    </div>
+
+    <!-- Real Firebase Google Sign-In Section -->
+    <div id="googleSignedOutSection">
+      <button type="button" class="google-signin-btn" id="googleSignInBtn">
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+        </svg>
+        <span id="googleSignInBtnLabel" data-i18n="googleSignInBtn">تسجيل الدخول عبر Google (مع صورة الحساب)</span>
+      </button>
+    </div>
+
+    <div id="googleSignedInSection" class="google-connected-card" style="display:none;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <span style="font-size:17px;">✅</span>
+          <div style="min-width:0;">
+            <div style="font-size:13px;font-weight:800;color:#34d399;" data-i18n="googleConnected">متصل عبر حساب Google</div>
+            <div id="googleConnectedEmailText" style="font-size:11.5px;color:var(--text-primary);direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="google-signout-btn" id="googleSignOutBtn" data-i18n="googleSignOutBtn">تسجيل الخروج من Google</button>
+    </div>
+
+    <div id="googleAuthErrorBox" class="google-auth-error" role="alert">
+      <div id="googleAuthErrorText"></div>
+      <div id="googleAuthDomainFixRow" style="display:none;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="apk-outline-btn" id="copyCurrentDomainBtn" style="flex:1;min-height:36px;font-size:12px;">نسخ الدومين</button>
+        <a href="https://console.firebase.google.com/project/gen-lang-client-0960310691/authentication/settings" target="_blank" rel="noopener noreferrer" class="apk-primary-btn" style="flex:1;min-height:36px;font-size:12px;text-decoration:none;">إعدادات Firebase ↗</a>
       </div>
     </div>
 
@@ -4014,8 +4126,11 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
       welcomeTitle: 'أهلاً بك مع جو ألفا!',
       welcomeDesc: 'اسأل عن أي درس في التاريخ للمرحلة الإعدادية، شغّل البحث العميق في الكتب، أو حلل أي صورة أو ملف صوتي مباشرة.',
       chatHeader: 'الدردشة مع <strong class="gold-text-reflection">Go Alpha</strong>',
-      apiModalTitle: 'حساب ومفتاح API الشخصي',
-      apiModalDesc: 'اضغط على الصورة لاختيار صورة حسابك، وأدخل مفتاح Google AI Studio للتشغيل الفوري أو استخدم البحث الذكي بالكتب تلقائياً.',
+      apiModalTitle: 'الحساب وتسجيل الدخول',
+      apiModalDesc: 'سجّل دخولك عبر Google أو اضغط على الصورة لتغييرها، وأدخل مفتاح Google AI Studio للتشغيل الفوري.',
+      googleSignInBtn: 'تسجيل الدخول عبر Google (مع صورة الحساب)',
+      googleConnected: 'متصل عبر حساب Google',
+      googleSignOutBtn: 'تسجيل الخروج من Google',
       saveKey: 'حفظ الإعدادات والمفتاح',
       clearKey: 'مسح المفتاح',
       on: 'مفعّل',
@@ -4088,8 +4203,11 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
       welcomeTitle: 'Welcome to Go Alpha!',
       welcomeDesc: 'Ask about Egyptian Preparatory History, run Deep Book Search, or upload an image / audio clip for live animated analysis.',
       chatHeader: 'Chat with <strong class="gold-text-reflection">Go Alpha</strong>',
-      apiModalTitle: 'Account & Personal API Key',
-      apiModalDesc: 'Tap the avatar to choose your profile photo, and enter your Google AI Studio key or use built-in curriculum RAG.',
+      apiModalTitle: 'Account & Google Sign-In',
+      apiModalDesc: 'Sign in with Google or tap the avatar to customize your profile, and optionally add your Google AI Studio key.',
+      googleSignInBtn: 'Sign in with Google',
+      googleConnected: 'Signed in with Google',
+      googleSignOutBtn: 'Sign out of Google',
       saveKey: 'Save Account & Key',
       clearKey: 'Clear Key',
       on: 'ON',
@@ -4111,6 +4229,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     geminiModel: localStorage.getItem('alpha_go_gemini_model') || 'gemini-2.5-flash',
     userName: localStorage.getItem('alpha_go_user_name') || '',
     userAvatarDataUrl: localStorage.getItem('alpha_go_user_avatar') || '',
+    googleUser: (() => {
+      try {
+        const raw = localStorage.getItem('alpha_go_google_user');
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    })(),
     isPlusMenuOpen: false,
     isVoiceCallActive: false,
     xpScore: parseInt(localStorage.getItem('alpha_go_xp') || '2450', 10),
@@ -4205,21 +4331,26 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
   function syncAccountUI() {
     const isAr = state.lang === 'ar';
-    const hasCustomName = state.userName.trim().length > 0;
-    const displayName = hasCustomName ? state.userName.trim() : (isAr ? 'زائر ملكي' : 'Royal Explorer');
-    const hasAvatar = Boolean(state.userAvatarDataUrl);
+    const gUser = state.googleUser;
+    const effectiveName = (state.userName && state.userName.trim())
+      || (gUser && gUser.displayName && gUser.displayName.trim())
+      || '';
+    const hasCustomName = effectiveName.length > 0;
+    const displayName = hasCustomName ? effectiveName : (isAr ? 'زائر ملكي' : 'Royal Explorer');
+    const effectiveAvatar = state.userAvatarDataUrl || (gUser && gUser.photoURL) || '';
+    const hasAvatar = Boolean(effectiveAvatar);
 
     const drawerSub = document.getElementById('drawerAccountSub');
     if (drawerSub) {
-      drawerSub.style.display = hasCustomName ? 'block' : 'none';
-      drawerSub.textContent = displayName;
+      drawerSub.style.display = (hasCustomName || gUser) ? 'block' : 'none';
+      drawerSub.textContent = gUser && gUser.email ? `${displayName} • Google` : displayName;
     }
 
     const mobAvatar = document.getElementById('mobileProfileAvatarImg');
     const mobSvg = document.getElementById('mobileProfileIconSvg');
     if (mobAvatar && mobSvg) {
       mobAvatar.style.display = hasAvatar ? 'block' : 'none';
-      if (hasAvatar) mobAvatar.src = state.userAvatarDataUrl;
+      if (hasAvatar) mobAvatar.src = effectiveAvatar;
       mobSvg.style.display = hasAvatar ? 'none' : 'block';
     }
 
@@ -4227,12 +4358,33 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     const accPh = document.getElementById('accountAvatarPlaceholder');
     if (accImg && accPh) {
       accImg.style.display = hasAvatar ? 'block' : 'none';
-      if (hasAvatar) accImg.src = state.userAvatarDataUrl;
+      if (hasAvatar) accImg.src = effectiveAvatar;
       accPh.style.display = hasAvatar ? 'none' : 'block';
     }
 
     const accNameText = document.getElementById('accountDisplayNameText');
     if (accNameText) accNameText.textContent = displayName;
+
+    const accEmailText = document.getElementById('accountEmailSubtext');
+    if (accEmailText) {
+      if (gUser && gUser.email) {
+        accEmailText.textContent = gUser.email;
+        accEmailText.style.display = 'block';
+      } else {
+        accEmailText.textContent = '';
+        accEmailText.style.display = 'none';
+      }
+    }
+
+    const gOutSec = document.getElementById('googleSignedOutSection');
+    const gInSec = document.getElementById('googleSignedInSection');
+    const gEmailEl = document.getElementById('googleConnectedEmailText');
+    if (gOutSec && gInSec) {
+      const signedIn = Boolean(gUser && gUser.uid);
+      gOutSec.style.display = signedIn ? 'none' : 'block';
+      gInSec.style.display = signedIn ? 'flex' : 'none';
+      if (gEmailEl) gEmailEl.textContent = signedIn ? (gUser.email || gUser.displayName || '') : '';
+    }
 
     const authLbl = document.getElementById('drawerBottomAuthLabel');
     if (authLbl) {
@@ -5949,15 +6101,222 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
   /* ---------------------------------------------------------
      5. MODALS: ACCOUNT & API KEY / CONTACT / SETTINGS / 3D ARTIFACT VIEWER
      --------------------------------------------------------- */
+  const FIREBASE_WEB_CONFIG = {
+    apiKey: 'AIzaSyBOyQBq-5QfsLaVxW6lRRkuogVHF28Gnss',
+    authDomain: 'gen-lang-client-0960310691.firebaseapp.com',
+    projectId: 'gen-lang-client-0960310691',
+    storageBucket: 'gen-lang-client-0960310691.firebasestorage.app',
+    messagingSenderId: '983041973575'
+  };
+
+  let firebaseAuthCtx = null;
+  let firebaseAuthInitPromise = null;
+
+  function setGoogleAuthError(msg, showDomainFix = false) {
+    const box = document.getElementById('googleAuthErrorBox');
+    const txt = document.getElementById('googleAuthErrorText');
+    const fixRow = document.getElementById('googleAuthDomainFixRow');
+    if (!box || !txt) return;
+    if (!msg) {
+      box.classList.remove('show');
+      txt.textContent = '';
+      if (fixRow) fixRow.style.display = 'none';
+      return;
+    }
+    txt.textContent = msg;
+    box.classList.add('show');
+    if (fixRow) fixRow.style.display = showDomainFix ? 'flex' : 'none';
+  }
+
+  function applyFirebaseUserToState(user) {
+    if (user) {
+      const profile = {
+        uid: user.uid || '',
+        displayName: user.displayName || '',
+        email: user.email || '',
+        photoURL: user.photoURL || ''
+      };
+      state.googleUser = profile;
+      localStorage.setItem('alpha_go_google_user', JSON.stringify(profile));
+      if (!state.userName && profile.displayName) {
+        state.userName = profile.displayName;
+        localStorage.setItem('alpha_go_user_name', state.userName);
+      }
+      if (!state.userAvatarDataUrl && profile.photoURL) {
+        state.userAvatarDataUrl = profile.photoURL;
+      }
+      setGoogleAuthError('');
+    } else {
+      const prevPhoto = state.googleUser && state.googleUser.photoURL;
+      const prevName = state.googleUser && state.googleUser.displayName;
+      state.googleUser = null;
+      localStorage.removeItem('alpha_go_google_user');
+      if (prevPhoto && state.userAvatarDataUrl === prevPhoto) {
+        state.userAvatarDataUrl = '';
+      }
+      if (prevName && state.userName === prevName) {
+        state.userName = '';
+        localStorage.removeItem('alpha_go_user_name');
+      }
+    }
+    syncAccountUI();
+  }
+
+  async function initWebFirebaseAuth() {
+    if (firebaseAuthCtx) return firebaseAuthCtx;
+    if (window.location.protocol === 'file:') return null;
+    if (firebaseAuthInitPromise) return firebaseAuthInitPromise;
+
+    firebaseAuthInitPromise = (async () => {
+      try {
+        const [appMod, authMod] = await Promise.all([
+          import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js'),
+          import('https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js')
+        ]);
+        const app = appMod.getApps().length
+          ? appMod.getApps()[0]
+          : appMod.initializeApp(FIREBASE_WEB_CONFIG);
+        const auth = authMod.getAuth(app);
+
+        authMod.onAuthStateChanged(auth, (user) => {
+          applyFirebaseUserToState(user);
+        });
+
+        authMod.getRedirectResult(auth)
+          .then((result) => {
+            if (result && result.user) {
+              applyFirebaseUserToState(result.user);
+              showToast(state.lang === 'ar' ? 'تم تسجيل الدخول بنجاح عبر Google' : 'Signed in with Google');
+            }
+          })
+          .catch((err) => {
+            if (err && err.code === 'auth/unauthorized-domain') {
+              const host = window.location.hostname || 'ahmedtarck10-stack.github.io';
+              setGoogleAuthError(
+                state.lang === 'ar'
+                  ? `يجب إضافة الدومين (${host}) في Firebase Console → Authentication → Settings → Authorized domains لتفعيل تسجيل الدخول على هذا الرابط.`
+                  : `Add domain (${host}) under Firebase Console → Authentication → Settings → Authorized domains.`,
+                true
+              );
+            }
+          });
+
+        firebaseAuthCtx = { auth, authMod };
+        return firebaseAuthCtx;
+      } catch (err) {
+        firebaseAuthInitPromise = null;
+        console.warn('Firebase Web Auth init skipped:', err);
+        return null;
+      }
+    })();
+
+    return firebaseAuthInitPromise;
+  }
+
+  async function handleWebGoogleSignIn() {
+    const isAr = state.lang === 'ar';
+    setGoogleAuthError('');
+
+    if (window.location.protocol === 'file:') {
+      setGoogleAuthError(
+        isAr
+          ? 'تسجيل الدخول عبر Google يعمل عبر رابط HTTPS (مثل https://ahmedtarck10-stack.github.io/Go-Alpha/) وليس من ملف محلي file://.'
+          : 'Google Sign-In requires an HTTPS URL (e.g., https://ahmedtarck10-stack.github.io/Go-Alpha/) rather than a local file:// path.'
+      );
+      return;
+    }
+
+    const btn = document.getElementById('googleSignInBtn');
+    const lbl = document.getElementById('googleSignInBtnLabel');
+    if (btn) btn.disabled = true;
+    if (lbl) lbl.textContent = isAr ? 'جارٍ تسجيل الدخول عبر Google...' : 'Signing in with Google...';
+
+    try {
+      const ctx = await initWebFirebaseAuth();
+      if (!ctx) {
+        throw new Error(
+          isAr
+            ? 'تعذّر الاتصال بخدمة Firebase Auth. تأكد من اتصالك بالإنترنت وأعد المحاولة.'
+            : 'Unable to reach Firebase Auth. Check your internet connection and try again.'
+        );
+      }
+
+      const provider = new ctx.authMod.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+
+      try {
+        const result = await ctx.authMod.signInWithPopup(ctx.auth, provider);
+        if (result && result.user) {
+          applyFirebaseUserToState(result.user);
+          showToast(isAr ? 'تم تسجيل الدخول بنجاح عبر Google' : 'Successfully signed in with Google');
+        }
+      } catch (popupErr) {
+        const code = popupErr && popupErr.code ? String(popupErr.code) : '';
+        if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+          await ctx.authMod.signInWithRedirect(ctx.auth, provider);
+          return;
+        }
+        throw popupErr;
+      }
+    } catch (err) {
+      const code = err && err.code ? String(err.code) : '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = window.location.hostname || 'ahmedtarck10-stack.github.io';
+        setGoogleAuthError(
+          isAr
+            ? `الدومين (${host}) غير مضاف بعد في النطاقات المصرّح بها بـ Firebase. انسخ الدومين وأضفه في Firebase Console → Authentication → Settings → Authorized domains ثم أعد المحاولة.`
+            : `Domain (${host}) is not authorized in Firebase yet. Copy the domain and add it in Firebase Console → Authentication → Settings → Authorized domains.`,
+          true
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setGoogleAuthError(isAr ? 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.' : 'Sign-in window was closed before completing.');
+      } else if (code === 'auth/network-request-failed') {
+        setGoogleAuthError(isAr ? 'تعذّر الاتصال بالإنترنت. يرجى التحقق من الشبكة والمحاولة مرة أخرى.' : 'Network error. Check your internet connection and retry.');
+      } else {
+        setGoogleAuthError((err && err.message) || (isAr ? 'تعذّر تسجيل الدخول عبر Google.' : 'Google Sign-In failed.'));
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+      if (lbl) lbl.textContent = t('googleSignInBtn');
+    }
+  }
+
+  async function handleWebGoogleSignOut() {
+    const isAr = state.lang === 'ar';
+    setGoogleAuthError('');
+    try {
+      const ctx = await initWebFirebaseAuth();
+      if (ctx) {
+        await ctx.authMod.signOut(ctx.auth);
+      }
+    } catch (err) {
+      console.warn('Google signOut warning:', err);
+    }
+    applyFirebaseUserToState(null);
+    showToast(isAr ? 'تم تسجيل الخروج من Google' : 'Signed out of Google');
+  }
+
   function openApiKeyModal() {
+    setGoogleAuthError('');
     document.getElementById('geminiKeyInput').value = state.geminiKey;
-    document.getElementById('accountNameInput').value = state.userName;
+    document.getElementById('accountNameInput').value = state.userName || (state.googleUser && state.googleUser.displayName) || '';
     syncAccountUI();
     document.getElementById('apiKeyModal').classList.add('open');
   }
 
   document.getElementById('desktopAccountBtn').addEventListener('click', openApiKeyModal);
   document.getElementById('mobileProfileBtn').addEventListener('click', openApiKeyModal);
+  document.getElementById('googleSignInBtn').addEventListener('click', handleWebGoogleSignIn);
+  document.getElementById('googleSignOutBtn').addEventListener('click', handleWebGoogleSignOut);
+  document.getElementById('copyCurrentDomainBtn').addEventListener('click', async () => {
+    const host = window.location.hostname || 'ahmedtarck10-stack.github.io';
+    try {
+      await navigator.clipboard.writeText(host);
+      showToast(state.lang === 'ar' ? `تم نسخ الدومين: ${host}` : `Copied domain: ${host}`);
+    } catch (_) {
+      showToast(host);
+    }
+  });
 
   document.getElementById('accountAvatarPickerBtn').addEventListener('click', () => {
     document.getElementById('profilePhotoInput').click();
@@ -6675,6 +7034,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     updateKeyDots();
     applyLanguage();
     loadCurriculumBooks();
+    initWebFirebaseAuth();
   }
 
   if (document.readyState === 'complete') {

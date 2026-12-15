@@ -36,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -121,6 +122,8 @@ fun AuthSignInDialog(
     onSignOut: () -> Unit,
     onDismiss: () -> Unit,
     onGoogleSignInClick: () -> Unit = {},
+    isSigningIn: Boolean = false,
+    authErrorMessage: String? = null,
     onOpenApiKeyDialog: () -> Unit = {},
     onUpdateLocalProfile: (displayName: String, avatarUri: Uri?) -> Unit = { _, _ -> }
 ) {
@@ -429,10 +432,30 @@ fun AuthSignInDialog(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        if (!authErrorMessage.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0x33EF4444))
+                                    .border(1.dp, Color(0x88EF4444), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = authErrorMessage,
+                                    fontFamily = AmiriFontFamily,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFFCA5A5),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
                         // 1. Google Sign-In via Credential Manager (Auto-fetches Google Account Photo)
                         Button(
                             onClick = onGoogleSignInClick,
-                            enabled = true,
+                            enabled = !isSigningIn,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -440,17 +463,27 @@ fun AuthSignInDialog(
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
-                                contentColor = Color(0xFF1F1F1F)
+                                contentColor = Color(0xFF1F1F1F),
+                                disabledContainerColor = Color.White.copy(alpha = 0.7f),
+                                disabledContentColor = Color(0xFF1F1F1F).copy(alpha = 0.7f)
                             )
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                GoogleLogo(modifier = Modifier.size(20.dp))
+                                if (isSigningIn) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color(0xFF4285F4)
+                                    )
+                                } else {
+                                    GoogleLogo(modifier = Modifier.size(20.dp))
+                                }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "تسجيل الدخول عبر Google (مع صورة الحساب)",
+                                    text = if (isSigningIn) "جارٍ تسجيل الدخول عبر Google..." else "تسجيل الدخول عبر Google (مع صورة الحساب)",
                                     fontFamily = AmiriFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,

@@ -1,6 +1,9 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -155,6 +158,12 @@ import com.example.firebase.configureAppCheck
 import com.example.ui.viewmodel.RamsesViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -477,6 +486,8 @@ fun RamsesApp(viewModel: RamsesViewModel) {
     var selectedTab by rememberSaveable { mutableStateOf(AlphaGoTab.HOME) }
     var inputText by remember { mutableStateOf("") }
     var showAuthDialog by remember { mutableStateOf(false) }
+    var isGoogleSigningIn by remember { mutableStateOf(false) }
+    var authErrorMessage by remember { mutableStateOf<String?>(null) }
     var showApiKeyDialog by remember { mutableStateOf(false) }
     var showRagDialog by remember { mutableStateOf(false) }
     var showPrep2GameDialog by rememberSaveable { mutableStateOf(false) }
@@ -1374,13 +1385,31 @@ fun RamsesApp(viewModel: RamsesViewModel) {
                     onSignInWithApple = { email, name ->
                         viewModel.signInWithApple(email, name)
                     },
-                    onSignOut = { viewModel.signOut() },
-                    onDismiss = { showAuthDialog = false },
+                    onSignOut = {
+                        authErrorMessage = null
+                        viewModel.signOut()
+                    },
+                    onDismiss = {
+                        authErrorMessage = null
+                        showAuthDialog = false
+                    },
                     onGoogleSignInClick = {
-                        val act = context as? android.app.Activity
-                        if (act != null) {
+                        val act = context.findActivity()
+                        if (act == null) {
+                            val errMsg = if (appLanguage == AppLanguage.ARABIC) {
+                                "تعذّر العثور على شاشة التطبيق لبدء تسجيل الدخول عبر Google."
+                            } else {
+                                "Unable to resolve Activity context for Google Sign-In."
+                            }
+                            authErrorMessage = errMsg
+                            Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                        } else if (!isGoogleSigningIn) {
+                            isGoogleSigningIn = true
+                            authErrorMessage = null
                             viewModel.launchGoogleSignIn(act) { success, errorMsg ->
+                                isGoogleSigningIn = false
                                 if (success) {
+                                    authErrorMessage = null
                                     showAuthDialog = false
                                     Toast.makeText(
                                         context,
@@ -1388,11 +1417,14 @@ fun RamsesApp(viewModel: RamsesViewModel) {
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 } else if (errorMsg != null) {
-                                    Toast.makeText(context, errorMsg, Toast.LENGTH_SHORT).show()
+                                    authErrorMessage = errorMsg
+                                    Toast.makeText(context, errorMsg, Toast.LENGTH_LONG).show()
                                 }
                             }
                         }
                     },
+                    isSigningIn = isGoogleSigningIn,
+                    authErrorMessage = authErrorMessage,
                     onOpenApiKeyDialog = { showApiKeyDialog = true },
                     onUpdateLocalProfile = { name, uri ->
                         viewModel.updateLocalUserProfile(name, uri)

@@ -8,19 +8,25 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 class FirebaseAuthManager(private val context: Context) {
 
@@ -62,18 +68,14 @@ class FirebaseAuthManager(private val context: Context) {
     suspend fun signInWithGoogle(activity: Activity): Result<FirebaseUser> {
         return try {
             val firebaseAuth = auth
-                ?: throw IllegalStateException("Firebase google-services.json is missing (FirebaseAuth not initialized).")
-            val credentialManager = CredentialManager.create(activity)
-            val webClientIdRes = activity.resources.getIdentifier(
-                "default_web_client_id",
-                "string",
-                activity.packageName
-            )
-            if (webClientIdRes == 0) {
-                throw IllegalStateException("Firebase google-services.json is missing (default_web_client_id not found).")
-            }
-            val webClientId = activity.getString(webClientIdRes)
+                ?: throw IllegalStateException("تعذّر تهيئة Firebase Auth. تأكد من وجود ملف google-services.json.")
 
+            val webClientId = activity.getString(R.string.default_web_client_id).trim()
+            if (webClientId.isEmpty()) {
+                throw IllegalStateException("معرّف Google OAuth (default_web_client_id) غير متاح.")
+            }
+
+            val credentialManager = CredentialManager.create(activity)
             val googleOption = GetSignInWithGoogleOption.Builder(webClientId)
                 .build()
 
@@ -92,8 +94,21 @@ class FirebaseAuthManager(private val context: Context) {
             val user = authResult.user ?: throw IllegalStateException("Firebase user is null after sign in")
 
             Result.success(user)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Sign in cancelled by user: ${e.message}", e)
+            Log.w(TAG, "Sign in cancelled or rejected by Google Play Services: ${e.message}", e)
+            Result.failure(e)
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credentials available on device: ${e.message}", e)
+            Result.failure(
+                IllegalStateException(
+                    "لا يوجد حساب Google مسجّل على الجهاز. أضف حساب Google من إعدادات الجهاز ثم أعد المحاولة.",
+                    e
+                )
+            )
+        } catch (e: GetCredentialException) {
+            Log.e(TAG, "Credential Manager error (${e.type}): ${e.errorMessage}", e)
             Result.failure(e)
         } catch (e: Exception) {
             Log.e(TAG, "Sign in failed with exception", e)
@@ -102,14 +117,17 @@ class FirebaseAuthManager(private val context: Context) {
     }
 
     fun signOut() {
-        runCatching { auth?.signOut() }
         _currentUser.value = null
         ioScope.launch {
-            try {
-                CredentialManager.create(context)
-                    .clearCredentialState(ClearCredentialStateRequest())
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to clear credential state", e)
+            withContext(NonCancellable) {
+                runCatching { auth?.signOut() }
+                    .onFailure { Log.w(TAG, "Failed to sign out of FirebaseAuth", it) }
+                try {
+                    CredentialManager.create(context)
+                        .clearCredentialState(ClearCredentialStateRequest())
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to clear credential state", e)
+                }
             }
         }
     }
