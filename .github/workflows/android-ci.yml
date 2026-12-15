@@ -113,12 +113,29 @@ jobs:
             cp web-assets/models/sample_boy_rigged.glb app/src/main/assets/models/sample_boy_rigged.glb
           fi
 
+      - name: Restore optional google-services.json from GitHub Secret
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES_JSON_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            elif [ -n "$GOOGLE_SERVICES_JSON_RAW" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_RAW" > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            else
+              echo "::warning::app/google-services.json is missing; set GOOGLE_SERVICES_JSON GitHub Secret to include Firebase Google Sign-In in CI APKs."
+            fi
+          fi
+
       - name: Run Android unit & Robolectric tests
         env:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
         run: |
           if [ -f app/src/main/assets/models/sample_boy_rigged.glb ]; then
-            gradle testDebugUnitTest --no-daemon --max-workers=2 --stacktrace
+            gradle testDebugUnitTest --no-daemon --max-workers=2
           else
             gradle testDebugUnitTest \
               --tests "com.example.ExampleUnitTest" \
@@ -127,7 +144,7 @@ jobs:
               --tests "com.example.GeminiPromptViewModelTest" \
               --tests "com.example.MainActivityCrashRegressionTest" \
               --tests "com.example.ExampleRobolectricTest" \
-              --no-daemon --max-workers=2 --stacktrace
+              --no-daemon --max-workers=2
           fi
 
       - name: Upload unit test reports

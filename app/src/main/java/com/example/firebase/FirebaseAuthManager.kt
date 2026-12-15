@@ -10,7 +10,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
@@ -70,7 +69,15 @@ class FirebaseAuthManager(private val context: Context) {
             val firebaseAuth = auth
                 ?: throw IllegalStateException("تعذّر تهيئة Firebase Auth. تأكد من وجود ملف google-services.json.")
 
-            val webClientId = activity.getString(R.string.default_web_client_id).trim()
+            val webClientIdRes = activity.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                activity.packageName
+            )
+            if (webClientIdRes == 0) {
+                throw IllegalStateException("تعذّر العثور على إعدادات Google Sign-In (ملف google-services.json غير مدمج في هذه النسخة).")
+            }
+            val webClientId = activity.getString(webClientIdRes).trim()
             if (webClientId.isEmpty()) {
                 throw IllegalStateException("معرّف Google OAuth (default_web_client_id) غير متاح.")
             }
