@@ -195,14 +195,36 @@ class RamsesViewModel(application: Application) : AndroidViewModel(application) 
     )
     val curriculumRagFolders: StateFlow<List<CloudRagFolder>> = _curriculumRagFolders.asStateFlow()
 
-    // Cloud Video Lessons State (Firebase Storage + Firestore /videos)
+    // Built-in offline educational videos bundled inside APK res/raw
+    private val bundledVideos: List<CloudVideoItem> = listOf(
+        CloudVideoItem(
+            docId = "bundled_prep3_t1_u4_l3_national_struggle",
+            videoId = "bundled_prep3_t1_u4_l3_national_struggle",
+            ownerId = "bundled",
+            isShared = true,
+            title = "الدرس الثالث: الكفاح الوطني ضد الاحتلال البريطاني",
+            description = "الصف الثالث الإعدادي — الفصل الدراسي الأول • الوحدة الرابعة (مصر والزحف الاستعماري ومحاولات التحرر الوطني — الوحدة الثانية في قسم التاريخ): كفاح مصطفى كامل ومحمد فريد ضد الاحتلال البريطاني.",
+            videoDownloadUrl = "android.resource://${application.packageName}/${com.example.R.raw.prep3_u4_l3_national_struggle}",
+            storagePath = "bundled://res/raw/prep3_u4_l3_national_struggle.mp4",
+            durationLabel = "04:19",
+            fileSizeBytes = 39_983_351L,
+            grade = "prep3",
+            unit = "الوحدة الرابعة"
+        )
+    )
+
+    // Cloud + Bundled Video Lessons State (res/raw offline videos + Firebase Storage / Firestore /videos)
     val videos: StateFlow<List<CloudVideoItem>> = cloudVideoRepo
         .observeAccessibleVideos(authManager.currentUser.map { it?.uid })
         .catch { e ->
             Log.w("RamsesVM", "Cloud video listener notice: ${e.message}")
             emit(emptyList())
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .map { cloudList ->
+            val bundledIds = bundledVideos.mapTo(hashSetOf()) { it.videoId }
+            bundledVideos + cloudList.filterNot { it.videoId in bundledIds }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), bundledVideos)
 
     private val _videoUploadState = MutableStateFlow<CloudVideoUploadState>(CloudVideoUploadState.Idle)
     val videoUploadState: StateFlow<CloudVideoUploadState> = _videoUploadState.asStateFlow()

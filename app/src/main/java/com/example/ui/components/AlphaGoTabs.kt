@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,10 +54,13 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
@@ -68,6 +72,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -86,8 +92,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,8 +103,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.AnimatedVisibility
+import com.example.R
 import com.example.data.model.AppLanguage
+import kotlinx.coroutines.delay
 import com.example.data.model.CloudRagBook
 import com.example.data.model.CloudRagFolder
 import com.example.data.model.CloudRagSyncState
@@ -1003,7 +1014,7 @@ fun VideosTabView(
     var pendingTitle by remember { mutableStateOf("") }
     var pendingDescription by remember { mutableStateOf("") }
     var pendingIsShared by remember { mutableStateOf(true) }
-    var selectedGradeKey by rememberSaveable { mutableStateOf("prep1") }
+    var selectedGradeKey by rememberSaveable { mutableStateOf("prep3") }
     var selectedUnitCategory by rememberSaveable { mutableStateOf<String?>(null) }
 
     val selectedGradeBookId = when (selectedGradeKey) {
@@ -1120,6 +1131,10 @@ fun VideosTabView(
             )
             gradeTabs.forEach { (gradeKey, label, tag) ->
                 val isSelected = selectedGradeKey == gradeKey
+                val gradeCount = remember(videos, gradeKey) {
+                    videos.count { it.resolvedGradeKey() == gradeKey }
+                }
+                val displayLabel = if (gradeCount > 0) "$label ($gradeCount)" else label
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1136,10 +1151,10 @@ fun VideosTabView(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = label,
+                        text = displayLabel,
                         fontFamily = CairoFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         color = if (isSelected) CosmicBg else TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1387,6 +1402,18 @@ fun VideosTabView(
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
                 items(filteredVideos, key = { it.videoId }) { video ->
+                    val isBundled = video.ownerId == "bundled" || video.videoDownloadUrl.startsWith("android.resource://")
+                    val isNationalStruggle = video.videoId == "bundled_prep3_t1_u4_l3_national_struggle"
+                    val displayTitle = if (!isAr && isNationalStruggle) {
+                        "Lesson 3: National Struggle Against British Occupation"
+                    } else {
+                        video.title
+                    }
+                    val displayDesc = if (!isAr && isNationalStruggle) {
+                        "Prep 3 • Term 1 • Unit 4 (Egypt & Colonial Expansion — History Unit 2): Mustafa Kamel & Mohamed Farid."
+                    } else {
+                        video.description
+                    }
                     val sizeMb = String.format(java.util.Locale.US, "%.1f MB", video.fileSizeBytes / (1024.0 * 1024.0))
                     Surface(
                         modifier = Modifier
@@ -1395,8 +1422,8 @@ fun VideosTabView(
                             .clickable { activeVideo = video }
                             .testTag("video_item_${video.videoId}"),
                         shape = RoundedCornerShape(16.dp),
-                        color = CosmicCard.copy(alpha = 0.9f),
-                        border = BorderStroke(1.dp, GoldBorder)
+                        color = CosmicCard.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, if (isBundled) GoldAccent else GoldBorder)
                     ) {
                         Row(
                             modifier = Modifier
@@ -1406,26 +1433,65 @@ fun VideosTabView(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(82.dp)
-                                    .height(58.dp)
+                                    .width(114.dp)
+                                    .height(68.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(CosmicDark)
                                     .border(1.dp, GoldBorder, RoundedCornerShape(12.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = video.title,
-                                    tint = GoldAccent,
-                                    modifier = Modifier.size(30.dp)
-                                )
+                                if (isNationalStruggle) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.thumb_prep3_u4_l3_national_struggle),
+                                        contentDescription = displayTitle,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.28f))
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(GoldAccent.copy(alpha = 0.92f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = displayTitle,
+                                        tint = CosmicBg,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                if (video.durationLabel.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color.Black.copy(alpha = 0.78f))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = video.durationLabel,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            color = GoldGlow
+                                        )
+                                    }
+                                }
                             }
 
                             Spacer(modifier = Modifier.width(12.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = video.title,
+                                    text = displayTitle,
                                     fontFamily = CairoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
@@ -1433,19 +1499,19 @@ fun VideosTabView(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (video.description.isNotBlank()) {
+                                if (displayDesc.isNotBlank()) {
                                     Text(
-                                        text = video.description,
+                                        text = displayDesc,
                                         fontFamily = CairoFontFamily,
                                         fontSize = 11.sp,
                                         color = TextSecondary,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     val unitBadge = video.resolvedUnitKey()
@@ -1457,14 +1523,43 @@ fun VideosTabView(
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Text(
-                                                text = unitBadge,
+                                                text = if (!isAr && unitBadge == "الوحدة الرابعة") "Unit 4" else unitBadge,
                                                 fontFamily = CairoFontFamily,
                                                 fontSize = 10.sp,
                                                 color = EgyptianCyan
                                             )
                                         }
                                     }
-                                    if (video.fileSizeBytes > 0L) {
+                                    if (isNationalStruggle) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(GoldAccent.copy(alpha = 0.18f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isAr) "ترم أول • الدرس 3" else "Term 1 • Lesson 3",
+                                                fontFamily = CairoFontFamily,
+                                                fontSize = 10.sp,
+                                                color = GoldGlow
+                                            )
+                                        }
+                                    }
+                                    if (isBundled) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(EmeraldSuccess.copy(alpha = 0.18f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isAr) "مدمج بدون نت" else "Offline Built-in",
+                                                fontFamily = CairoFontFamily,
+                                                fontSize = 10.sp,
+                                                color = EmeraldSuccess
+                                            )
+                                        }
+                                    } else if (video.fileSizeBytes > 0L) {
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
@@ -1482,7 +1577,7 @@ fun VideosTabView(
                                 }
                             }
 
-                            if (showUploadControls && currentUid != null && video.ownerId == currentUid) {
+                            if (showUploadControls && !isBundled && currentUid != null && video.ownerId == currentUid) {
                                 IconButton(
                                     onClick = { onDeleteVideo(video) },
                                     modifier = Modifier.size(48.dp)
@@ -1626,17 +1721,54 @@ fun VideosTabView(
         }
     }
 
-    // Real Online Streaming VideoPlayer Dialog (VideoView + MediaController)
+    // Real Offline/Online VideoPlayer Dialog (VideoView + Custom Compose Seek/Playback Controls)
     activeVideo?.let { video ->
-        var isBuffering by remember(video.videoId) { mutableStateOf(true) }
-        var playbackError by remember(video.videoId) { mutableStateOf<String?>(null) }
+        val isBundled = video.ownerId == "bundled" || video.videoDownloadUrl.startsWith("android.resource://")
+        val isNationalStruggle = video.videoId == "bundled_prep3_t1_u4_l3_national_struggle"
+        val dialogTitle = if (!isAr && isNationalStruggle) {
+            "Lesson 3: National Struggle Against British Occupation"
+        } else {
+            video.title
+        }
+        val dialogDesc = if (!isAr && isNationalStruggle) {
+            "Prep 3 • Term 1 • Unit 4 (Egypt & Colonial Expansion — History Unit 2): Mustafa Kamel & Mohamed Farid."
+        } else {
+            video.description
+        }
 
-        Dialog(onDismissRequest = { activeVideo = null }) {
+        var isBuffering by remember(video.videoId) { mutableStateOf(true) }
+        var isPlaying by remember(video.videoId) { mutableStateOf(false) }
+        var currentPositionMs by remember(video.videoId) { mutableIntStateOf(0) }
+        var durationMs by remember(video.videoId) { mutableIntStateOf(0) }
+        var playbackError by remember(video.videoId) { mutableStateOf<String?>(null) }
+        var videoViewRef by remember(video.videoId) { mutableStateOf<VideoView?>(null) }
+
+        LaunchedEffect(video.videoId, videoViewRef) {
+            while (true) {
+                val vv = videoViewRef
+                if (vv != null && playbackError == null) {
+                    runCatching {
+                        val dur = vv.duration
+                        if (dur > 0) durationMs = dur
+                        currentPositionMs = vv.currentPosition.coerceAtLeast(0)
+                        isPlaying = vv.isPlaying
+                    }
+                }
+                delay(250)
+            }
+        }
+
+        Dialog(
+            onDismissRequest = { activeVideo = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = CosmicBg,
                 border = BorderStroke(1.dp, GoldBorder),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth(0.95f)
+                    .testTag("video_player_dialog")
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -1644,17 +1776,32 @@ fun VideosTabView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = video.title,
-                            fontFamily = CairoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = GoldAccent,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = dialogTitle,
+                                fontFamily = CairoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = GoldAccent
+                            )
+                            if (isNationalStruggle) {
+                                Text(
+                                    text = if (isAr) {
+                                        "تالتة إعدادي • ترم أول • الوحدة الرابعة • الدرس الثالث"
+                                    } else {
+                                        "Prep 3 • Term 1 • Unit 4 • Lesson 3"
+                                    },
+                                    fontFamily = CairoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = EgyptianCyan
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { activeVideo = null },
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("video_player_close_button")
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
                         }
@@ -1668,11 +1815,26 @@ fun VideosTabView(
                             .aspectRatio(16f / 9f)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color.Black)
-                            .border(1.dp, GoldBorder, RoundedCornerShape(14.dp)),
+                            .border(1.dp, GoldBorder, RoundedCornerShape(14.dp))
+                            .clickable {
+                                val vv = videoViewRef ?: return@clickable
+                                runCatching {
+                                    if (vv.isPlaying) {
+                                        vv.pause()
+                                        isPlaying = false
+                                    } else {
+                                        if (durationMs > 0 && currentPositionMs >= durationMs - 300) {
+                                            vv.seekTo(0)
+                                            currentPositionMs = 0
+                                        }
+                                        vv.start()
+                                        isPlaying = true
+                                    }
+                                }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         if (playbackError == null) {
-                            var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
                             DisposableEffect(video.videoId) {
                                 onDispose {
                                     runCatching { videoViewRef?.stopPlayback() }
@@ -1682,21 +1844,30 @@ fun VideosTabView(
                                 modifier = Modifier.fillMaxSize(),
                                 factory = { ctx ->
                                     VideoView(ctx).apply {
+                                        setZOrderMediaOverlay(true)
                                         videoViewRef = this
-                                        val controller = MediaController(ctx)
-                                        controller.setAnchorView(this)
-                                        setMediaController(controller)
                                         setOnPreparedListener { mp ->
                                             isBuffering = false
+                                            durationMs = mp.duration.coerceAtLeast(0)
                                             mp.isLooping = false
                                             start()
+                                            isPlaying = true
+                                        }
+                                        setOnCompletionListener {
+                                            isPlaying = false
+                                            currentPositionMs = durationMs
                                         }
                                         setOnErrorListener { _, _, _ ->
                                             isBuffering = false
-                                            playbackError = if (isAr) {
-                                                "تعذر تشغيل الفيديو أونلاين. تحقق من اتصال الإنترنت."
+                                            isPlaying = false
+                                            playbackError = if (isBundled) {
+                                                if (isAr) "تعذر تشغيل الفيديو المدمج." else "Could not play built-in video."
                                             } else {
-                                                "Could not stream video online. Check internet connection."
+                                                if (isAr) {
+                                                    "تعذر تشغيل الفيديو أونلاين. تحقق من اتصال الإنترنت."
+                                                } else {
+                                                    "Could not stream video online. Check internet connection."
+                                                }
                                             }
                                             true
                                         }
@@ -1726,10 +1897,113 @@ fun VideosTabView(
                         }
                     }
 
-                    if (video.description.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                    // Reliable Compose Video Transport Bar (Seek + Rewind 10s + Play/Pause + Forward 10s)
+                    if (playbackError == null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val safeDuration = durationMs.coerceAtLeast(1)
+                        val progressFraction = (currentPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                        Slider(
+                            value = progressFraction,
+                            onValueChange = { frac ->
+                                val targetMs = (frac * safeDuration).toInt()
+                                currentPositionMs = targetMs
+                                runCatching { videoViewRef?.seekTo(targetMs) }
+                            },
+                            colors = SliderDefaults.colors(
+                                thumbColor = GoldAccent,
+                                activeTrackColor = GoldAccent,
+                                inactiveTrackColor = CosmicLight
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = formatVideoMillis(currentPositionMs),
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        val vv = videoViewRef ?: return@IconButton
+                                        val target = (vv.currentPosition - 10_000).coerceAtLeast(0)
+                                        runCatching { vv.seekTo(target) }
+                                        currentPositionMs = target
+                                    },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Replay10,
+                                        contentDescription = if (isAr) "ترجيع 10 ثواني" else "Rewind 10s",
+                                        tint = TextPrimary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val vv = videoViewRef ?: return@IconButton
+                                        runCatching {
+                                            if (vv.isPlaying) {
+                                                vv.pause()
+                                                isPlaying = false
+                                            } else {
+                                                if (durationMs > 0 && currentPositionMs >= durationMs - 300) {
+                                                    vv.seekTo(0)
+                                                    currentPositionMs = 0
+                                                }
+                                                vv.start()
+                                                isPlaying = true
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(GoldAccent)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = if (isPlaying) "Pause" else "Play",
+                                        tint = CosmicBg
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val vv = videoViewRef ?: return@IconButton
+                                        val maxDur = vv.duration.coerceAtLeast(0)
+                                        val target = (vv.currentPosition + 10_000).coerceAtMost(maxDur)
+                                        runCatching { vv.seekTo(target) }
+                                        currentPositionMs = target
+                                    },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Forward10,
+                                        contentDescription = if (isAr) "تقديم 10 ثواني" else "Forward 10s",
+                                        tint = TextPrimary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (durationMs > 0) formatVideoMillis(durationMs) else video.durationLabel.ifBlank { "00:00" },
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    if (dialogDesc.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = video.description,
+                            text = dialogDesc,
                             fontFamily = CairoFontFamily,
                             fontSize = 12.sp,
                             color = TextSecondary,
@@ -1741,7 +2015,7 @@ fun VideosTabView(
 
                     Button(
                         onClick = {
-                            val title = video.title
+                            val title = dialogTitle
                             activeVideo = null
                             val prompt = if (isAr) {
                                 "ابحث في كتب المكتبة عمّا يرتبط بعنوان هذا الدرس: $title"
@@ -1772,6 +2046,13 @@ fun VideosTabView(
             }
         }
     }
+}
+
+private fun formatVideoMillis(ms: Int): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val mins = totalSec / 60
+    val secs = totalSec % 60
+    return String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
 }
 
 @Composable

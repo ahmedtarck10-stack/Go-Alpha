@@ -289,22 +289,42 @@ data class CloudVideoItem(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun resolvedGradeKey(): String {
+        val explicitGrade = grade.trim().lowercase()
+        when {
+            explicitGrade == "prep1" || explicitGrade == "prep 1" -> return "prep1"
+            explicitGrade == "prep2" || explicitGrade == "prep 2" -> return "prep2"
+            explicitGrade == "prep3" || explicitGrade == "prep 3" -> return "prep3"
+        }
         val raw = "$grade $durationLabel $title $description".lowercase()
         return when {
-            raw.contains("prep1") || raw.contains("prep 1") || raw.contains("أولى") || raw.contains("اولى") || raw.contains("الأول الإعدادي") || raw.contains("الاول الاعدادي") -> "prep1"
-            raw.contains("prep2") || raw.contains("prep 2") || raw.contains("ثانية") || raw.contains("تانية") || raw.contains("الثاني الإعدادي") || raw.contains("الثانى الاعدادى") -> "prep2"
-            raw.contains("prep3") || raw.contains("prep 3") || raw.contains("ثالثة") || raw.contains("تالتة") || raw.contains("الثالث الإعدادي") || raw.contains("الثالث الاعدادي") -> "prep3"
+            raw.contains("prep3") || raw.contains("prep 3") || raw.contains("ثالثة إعدادي") || raw.contains("تالتة إعدادي") || raw.contains("الثالث الإعدادي") || raw.contains("الثالث الاعدادي") -> "prep3"
+            raw.contains("prep2") || raw.contains("prep 2") || raw.contains("ثانية إعدادي") || raw.contains("تانية إعدادي") || raw.contains("الثاني الإعدادي") || raw.contains("الثانى الاعدادى") -> "prep2"
+            raw.contains("prep1") || raw.contains("prep 1") || raw.contains("أولى إعدادي") || raw.contains("اولى إعدادي") || raw.contains("الأول الإعدادي") || raw.contains("الاول الاعدادي") -> "prep1"
+            raw.contains("ثالثة") || raw.contains("تالتة") -> "prep3"
+            raw.contains("ثانية") || raw.contains("تانية") -> "prep2"
+            raw.contains("أولى") || raw.contains("اولى") -> "prep1"
             else -> ""
         }
     }
 
     fun resolvedUnitKey(): String {
-        val raw = "$unit $durationLabel $title $description".lowercase()
+        val explicitUnit = unit.trim()
+        if (explicitUnit.isNotEmpty()) {
+            val lowerUnit = explicitUnit.lowercase()
+            return when {
+                lowerUnit.contains("الأولى") || lowerUnit.contains("الاولى") || lowerUnit.contains("1") -> "الوحدة الأولى"
+                lowerUnit.contains("الثانية") || lowerUnit.contains("التانية") || lowerUnit.contains("2") -> "الوحدة الثانية"
+                lowerUnit.contains("الثالثة") || lowerUnit.contains("التالتة") || lowerUnit.contains("3") -> "الوحدة الثالثة"
+                lowerUnit.contains("الرابعة") || lowerUnit.contains("4") -> "الوحدة الرابعة"
+                else -> explicitUnit
+            }
+        }
+        val raw = "$durationLabel $title $description".lowercase()
         return when {
-            raw.contains("الوحدة الأولى") || raw.contains("الوحدة الاولى") || raw.contains("الوحدة 1") || raw.contains("وحدة 1") || raw.contains("unit1") || raw.contains("unit 1") -> "الوحدة الأولى"
-            raw.contains("الوحدة الثانية") || raw.contains("الوحدة التانية") || raw.contains("الوحدة 2") || raw.contains("وحدة 2") || raw.contains("unit2") || raw.contains("unit 2") -> "الوحدة الثانية"
-            raw.contains("الوحدة الثالثة") || raw.contains("الوحدة التالتة") || raw.contains("الوحدة 3") || raw.contains("وحدة 3") || raw.contains("unit3") || raw.contains("unit 3") -> "الوحدة الثالثة"
             raw.contains("الوحدة الرابعة") || raw.contains("الوحدة 4") || raw.contains("وحدة 4") || raw.contains("unit4") || raw.contains("unit 4") -> "الوحدة الرابعة"
+            raw.contains("الوحدة الثالثة") || raw.contains("الوحدة التالتة") || raw.contains("الوحدة 3") || raw.contains("وحدة 3") || raw.contains("unit3") || raw.contains("unit 3") -> "الوحدة الثالثة"
+            raw.contains("الوحدة الثانية") || raw.contains("الوحدة التانية") || raw.contains("الوحدة 2") || raw.contains("وحدة 2") || raw.contains("unit2") || raw.contains("unit 2") -> "الوحدة الثانية"
+            raw.contains("الوحدة الأولى") || raw.contains("الوحدة الاولى") || raw.contains("الوحدة 1") || raw.contains("وحدة 1") || raw.contains("unit1") || raw.contains("unit 1") -> "الوحدة الأولى"
             else -> ""
         }
     }

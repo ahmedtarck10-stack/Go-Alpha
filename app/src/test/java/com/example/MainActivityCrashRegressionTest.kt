@@ -107,6 +107,9 @@ class MainActivityCrashRegressionTest {
         composeTestRule.onNodeWithTag("videos_grade_prep2").assertIsDisplayed()
         composeTestRule.onNodeWithTag("videos_grade_prep3").assertIsDisplayed()
         composeTestRule.onNodeWithTag("videos_unit_all").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("video_item_bundled_prep3_t1_u4_l3_national_struggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("videos_grade_prep1").performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("videos_empty_simple_state").assertIsDisplayed()
         assertTrue(
             "Expected video upload button and upload guide to be hidden",

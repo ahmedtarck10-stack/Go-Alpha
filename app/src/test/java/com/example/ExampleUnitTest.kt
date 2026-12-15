@@ -134,5 +134,19 @@ class ExampleUnitTest {
         val norm = com.example.data.repository.FirestoreRagRepository.normalizeSearchText("إِبْرَاهِيمُ وَالْآثَارُ الْمِصْرِيَّةُ")
         assertEquals("ابراهيم والاثار المصريه", norm)
     }
+
+    @Test
+    fun testBundledPrep3VideoGradeAndUnitResolution() {
+        val video = com.example.data.model.CloudVideoItem(
+            videoId = "bundled_prep3_t1_u4_l3_national_struggle",
+            title = "الدرس الثالث: الكفاح الوطني ضد الاحتلال البريطاني",
+            description = "الصف الثالث الإعدادي — الفصل الدراسي الأول • الوحدة الرابعة (مصر والزحف الاستعماري ومحاولات التحرر الوطني — الوحدة الثانية في قسم التاريخ): كفاح مصطفى كامل ومحمد فريد ضد الاحتلال البريطاني.",
+            grade = "prep3",
+            unit = "الوحدة الرابعة"
+        )
+        assertEquals("prep3", video.resolvedGradeKey())
+        assertEquals("الوحدة الرابعة", video.resolvedUnitKey())
+    }
 }
+
 
