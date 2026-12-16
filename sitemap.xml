@@ -3,12 +3,13 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://ahmedtarck10-stack.github.io/Go-Alpha/</loc>
-    <lastmod>2026-12-15</lastmod>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
       <image:loc>https://ahmedtarck10-stack.github.io/Go-Alpha/web-assets/images/go_alpha_logo.jpg</image:loc>
       <image:title>Go Alpha - جو ألفا</image:title>
+      <image:caption>Go Alpha - جو ألفا — تجربة تعليمية تفاعلية ثلاثية الأبعاد لتعلّم التاريخ والمحادثة الصوتية</image:caption>
     </image:image>
   </url>
 </urlset>

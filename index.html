@@ -3,20 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<!-- Google Tag Manager (deferred until idle for instant page load) -->
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-  window.addEventListener('DOMContentLoaded', function() {
-    setTimeout(function() {
-      var s = document.createElement('script');
-      s.async = true;
-      s.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-WFHK4F9M';
-      document.head.appendChild(s);
-    }, 3000);
-  }, { once: true });
-</script>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-WFHK4F9M');</script>
 <!-- End Google Tag Manager -->
 <meta name="theme-color" content="#0d071b">
 <title>Go Alpha - جو ألفا</title>
@@ -30,8 +22,8 @@
 <meta property="og:title" content="Go Alpha - جو ألفا">
 <meta property="og:description" content="Go Alpha - جو ألفا — تجربة تعليمية تفاعلية ثلاثية الأبعاد باللغة العربية والإنجليزية لتعلّم التاريخ والمحادثة الصوتية.">
 <meta property="og:image" content="https://ahmedtarck10-stack.github.io/Go-Alpha/web-assets/images/go_alpha_logo.jpg">
-<meta property="og:image:width" content="1024">
-<meta property="og:image:height" content="1024">
+<meta property="og:image:width" content="512">
+<meta property="og:image:height" content="512">
 <meta property="og:image:alt" content="Go Alpha - جو ألفا">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Go Alpha - جو ألفا">
@@ -43,9 +35,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://generativelanguage.googleapis.com" crossorigin>
-<link rel="preload" href="web-assets/models/go_alpha_web.glb.gz" as="fetch" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<noscript><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&display=swap" rel="stylesheet">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -3169,7 +3159,7 @@ body.is-mobile-view .mob-nav-label {
          ========================================================= -->
     <header class="topbar">
       <div class="brand-wrap">
-        <img src="web-assets/images/go_alpha_logo.jpg" alt="Go Alpha" class="brand-logo-badge">
+        <img src="web-assets/images/go_alpha_logo.jpg" alt="Go Alpha" class="brand-logo-badge" width="44" height="44" decoding="async" fetchpriority="high">
         <div class="brand-title gold-text-reflection">Go Alpha</div>
       </div>
 
@@ -3215,14 +3205,14 @@ body.is-mobile-view .mob-nav-label {
         </svg>
       </button>
 
-      <img src="web-assets/images/go_alpha_logo.jpg" alt="Go Alpha" class="mobile-arch-logo" id="mobileLogoBtn">
+      <img src="web-assets/images/go_alpha_logo.jpg" alt="Go Alpha" class="mobile-arch-logo" id="mobileLogoBtn" width="56" height="56" decoding="async" fetchpriority="high">
 
       <button type="button" class="mobile-top-circle" id="mobileProfileBtn" aria-label="Account & Gemini Key">
         <svg id="mobileProfileIconSvg" width="19" height="19" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path>
           <circle cx="12" cy="7" r="4" stroke-width="2"></circle>
         </svg>
-        <img id="mobileProfileAvatarImg" src="" alt="" referrerpolicy="no-referrer" style="display:none;width:100%;height:100%;border-radius:50%;object-fit:cover;">
+        <img id="mobileProfileAvatarImg" alt="" referrerpolicy="no-referrer" style="display:none;width:100%;height:100%;border-radius:50%;object-fit:cover;">
         <span class="key-dot-indicator" id="mobileKeyDot"></span>
       </button>
     </header>
@@ -4059,8 +4049,7 @@ body.is-mobile-view .mob-nav-label {
       </div>
       <button type="button" class="drawer-close-circle" style="width:34px;height:34px;flex:none;" data-close-modal="videoPlayerModal">✕</button>
     </div>
-    <video id="lessonVideoPlayer" class="lesson-video-el" controls playsinline preload="none" poster="web-assets/images/thumb_prep3_u4_l3_national_struggle.jpg">
-      <source src="web-assets/videos/prep3_u4_l3_national_struggle.mp4" type="video/mp4">
+    <video id="lessonVideoPlayer" class="lesson-video-el" controls playsinline preload="none">
     </video>
     <p id="videoModalDesc" style="font-size:12.5px;color:var(--text-muted);line-height:1.6;"></p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
@@ -6188,6 +6177,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     document.querySelectorAll('.tab-section').forEach(sec => {
       sec.classList.toggle('active', sec.id === `tabSection${tab}`);
     });
+    if ((tab === 'QUIZZES' || tab === 'VIDEOS' || tab === 'LIBRARY') && state.books.length === 0) {
+      loadCurriculumBooks();
+    }
   }
 
   function selectWidget(widgetName) {
@@ -6469,24 +6461,31 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
   /* ---------------------------------------------------------
      CURRICULUM RAG LOADER + SEARCH + QUIZ ENGINE
      --------------------------------------------------------- */
+  let curriculumBooksPromise = null;
   async function loadCurriculumBooks() {
-    const loaded = await Promise.all(BUNDLED_BOOKS.map(async b => {
-      try {
-        const res = await fetch(b.url);
-        const json = await res.json();
-        return { ...b, data: json };
-      } catch (err) {
-        console.warn('Could not load', b.url, err);
-        return null;
+    if (state.books.length > 0) return state.books;
+    if (curriculumBooksPromise) return curriculumBooksPromise;
+    curriculumBooksPromise = (async () => {
+      const loaded = await Promise.all(BUNDLED_BOOKS.map(async b => {
+        try {
+          const res = await fetch(b.url);
+          const json = await res.json();
+          return { ...b, data: json };
+        } catch (err) {
+          console.warn('Could not load', b.url, err);
+          return null;
+        }
+      }));
+      state.books = loaded.filter(Boolean);
+      if (state.books.length && !state.quiz.gradeId) {
+        state.quiz.gradeId = state.books[0].data.book.bookId;
       }
-    }));
-    state.books = loaded.filter(Boolean);
-    if (state.books.length && !state.quiz.gradeId) {
-      state.quiz.gradeId = state.books[0].data.book.bookId;
-    }
-    renderQuizzesTab();
-    renderVideosTab();
-    renderLibraryTab();
+      renderQuizzesTab();
+      renderVideosTab();
+      renderLibraryTab();
+      return state.books;
+    })();
+    return curriculumBooksPromise;
   }
 
   function findBestRagChunks(query, limit = 3) {
@@ -9536,20 +9535,39 @@ Rules:
   }
 
   let appBooted = false;
+  let mainThreeBooted = false;
+  function startThreeStageWhenReady() {
+    if (mainThreeBooted) return;
+    mainThreeBooted = true;
+    initMainThreeStage();
+  }
+
   function bootAlphaGoWeb() {
     if (appBooted) return;
     appBooted = true;
-    // Start 3D model fetch & UI immediately with zero blocking tasks
-    initMainThreeStage();
     updateResponsiveLayoutMode();
     updateKeyDots();
     applyLanguage();
-    // Lazy-load Firebase Auth only when needed (returning user or on Sign-In click) to save ~200 KB on boot
+
+    // Load 3D character right after critical images, CSS, and fonts finish (prevents bandwidth contention & crawler timeouts)
+    if (document.readyState === 'complete') {
+      requestAnimationFrame(startThreeStageWhenReady);
+    } else {
+      window.addEventListener('load', () => requestAnimationFrame(startThreeStageWhenReady), { once: true });
+      setTimeout(startThreeStageWhenReady, 650);
+    }
+
+    // Load RAG curriculum books on demand when user focuses input or opens Library/Quizzes/Videos
+    if (promptInput) {
+      promptInput.addEventListener('focus', () => {
+        if (state.books.length === 0) loadCurriculumBooks();
+      }, { once: true });
+    }
+
+    // Lazy-load Firebase Auth only when needed (returning user or on Sign-In click)
     if (localStorage.getItem('alpha_go_user_email') || /[?&](code|state)=/.test(window.location.search)) {
       setTimeout(() => { initWebFirebaseAuth(); }, 1800);
     }
-    // Defer RAG curriculum JSON fetch until idle so page & 3D model stay ultra-lightweight
-    setTimeout(() => { if (state.books.length === 0) loadCurriculumBooks(); }, 1500);
   }
 
   if (document.readyState !== 'loading') {
